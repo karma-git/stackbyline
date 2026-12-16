@@ -1,6 +1,8 @@
-.PHONY: demo build test check
+.PHONY: demo cli build test check
 demo:
 	docker compose --env-file demo.env up --build -d
+cli:
+	go build -o bin/community ./cmd/community
 build:
 	npm --prefix web ci
 	npm --prefix web run build
