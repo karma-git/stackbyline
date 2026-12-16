@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 export type User = {
+  avatar?: string | null;
   id: number;
   name: string;
   bio: string;
@@ -31,6 +32,7 @@ export type Doc = {
   body: string;
 };
 export type Article = Doc & {
+  avatar?: string | null;
   id: number;
   slug: string;
   status: "draft" | "published";
@@ -48,6 +50,7 @@ export type Article = Doc & {
   bookmarked: boolean;
   following: boolean;
   discussion: {
+    avatar?: string | null;
     id: number;
     name: string;
     author_id: number;

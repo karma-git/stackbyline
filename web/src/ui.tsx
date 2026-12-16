@@ -112,7 +112,7 @@ export function PersonRow({
   return (
     <div className="person-row">
       <Link to={"/people/" + p.id}>
-        <Avatar id={p.id} size={compact ? 36 : 48} />
+        <Avatar src={p.avatar} id={p.id} size={compact ? 36 : 48} />
         <div>
           <b>{p.name}</b>
           <small>{compact ? p.bio || p.articles + " articles" : p.bio}</small>
@@ -152,7 +152,7 @@ export function Byline({ item: a }: { item: Article }) {
   return (
     <div className="by">
       <Link to={"/people/" + a.author_id}>
-        <Avatar id={a.author_id} size={28} />
+        <Avatar src={a.avatar} id={a.author_id} size={28} />
         {a.author}
       </Link>
       <span>·</span>

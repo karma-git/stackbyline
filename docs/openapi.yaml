@@ -68,6 +68,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/me/avatar:
+    parameters:
+    - name: X-Community
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: ['1']
+    put:
+      summary: Replace your profile picture with a 160 by 160 JPEG of at most 128 KiB
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Saved. Fetch /api/me to get the new picture path
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '413':
+          description: Picture exceeds the size limit
+        '415':
+          description: Incorrect image format or dimensions
+        default:
+          description: Invalid picture or access denied
+    delete:
+      summary: Remove your profile picture
+      responses:
+        '200':
+          description: No custom picture remains
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        default:
+          description: Access denied
+  /api/avatars/{asset}:
+    get:
+      summary: Read a current profile picture in an authenticated session
+      parameters:
+      - name: asset
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+      responses:
+        '200':
+          description: Profile picture
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Sign in required
+        '404':
+          description: Unknown or retired picture
   /api/logout:
     post:
       summary: Revoke the current session
@@ -932,6 +995,11 @@ components:
       type: http
       scheme: bearer
   schemas:
+    Avatar:
+      type: string
+      nullable: true
+      description: Session-only path of the current picture. Use a local illustration if absent or null.
+      pattern: '^/api/avatars/[a-f0-9]{64}$'
     User:
       type: object
       properties:
@@ -948,6 +1016,8 @@ components:
           - author
         bio:
           type: string
+        avatar:
+          $ref: '#/components/schemas/Avatar'
     Person:
       type: object
       properties:
@@ -958,6 +1028,8 @@ components:
           type: string
         bio:
           type: string
+        avatar:
+          $ref: '#/components/schemas/Avatar'
         articles:
           type: integer
           format: int64
@@ -1057,6 +1129,8 @@ components:
           type: string
         bio:
           type: string
+        avatar:
+          $ref: '#/components/schemas/Avatar'
         minutes:
           type: integer
           format: int64
@@ -1109,6 +1183,8 @@ components:
           type: string
         bio:
           type: string
+        avatar:
+          $ref: '#/components/schemas/Avatar'
         minutes:
           type: integer
           format: int64
@@ -1143,6 +1219,8 @@ components:
                 format: int64
               name:
                 type: string
+              avatar:
+                $ref: '#/components/schemas/Avatar'
               author_id:
                 type: integer
                 format: int64

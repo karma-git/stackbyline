@@ -193,11 +193,23 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		}
 	})
 	mux.HandleFunc("GET /api/me", s.handle(func(w http.ResponseWriter, r *http.Request, u db.User) error {
-		return reply(w, object{"user": u, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
+		var user struct {
+			db.User
+			Avatar *string `json:"avatar,omitempty"`
+		}
+		user.User = u
+		if u.ID != 0 {
+			if err := s.pool.QueryRow(r.Context(), "SELECT (SELECT path FROM avatars WHERE user_id=$1)", u.ID).Scan(&user.Avatar); err != nil {
+				return err
+			}
+		}
+		return reply(w, object{"user": user, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
 		"POST /api/logout": s.logout, "PUT /api/me": s.editBio,
-		"GET /api/articles": s.feed, "GET /api/articles/{slug}": s.article,
+		"PUT /api/me/avatar": s.editAvatar, "DELETE /api/me/avatar": s.editAvatar,
+		"GET /api/avatars/{asset}": s.avatar,
+		"GET /api/articles":        s.feed, "GET /api/articles/{slug}": s.article,
 		"POST /api/articles": s.save, "PUT /api/articles/{slug}": s.save,
 		"GET /api/articles/{slug}/export": s.export, "POST /api/import": s.importMD, "POST /api/preview": s.preview,
 		"POST /api/media": s.upload, "GET /media/{asset}": s.media,
@@ -238,7 +250,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://gravatar.com/avatar/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 		mux.ServeHTTP(w, r)
 	}), nil
 }

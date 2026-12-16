@@ -147,7 +147,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 }
 
 const columns = `a.id,a.slug,a.title,a.description,a.tags,a.version,a.status,a.published_at,a.updated_at,
- a.author_id,u.name author,u.bio, greatest(1,ceil(length(a.body_md)/1100.0)) minutes,
+ a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, greatest(1,ceil(length(a.body_md)/1100.0)) minutes,
  (SELECT count(*) FROM votes WHERE article_id=a.id) votes,
  (SELECT count(*) FROM comments WHERE article_id=a.id AND NOT hidden) comments,
  EXISTS(SELECT FROM votes WHERE article_id=a.id AND user_id=$1) voted,
@@ -198,6 +198,7 @@ func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) erro
 	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item) FROM (SELECT `+columns+`,
  a.body_html html,a.body_md body, EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following,
  COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_id',c.author_id,'name',p.name,
+ 'avatar',(SELECT path FROM avatars WHERE user_id=p.id),
  'body',c.body,'at',c.created_at) ORDER BY c.id) FROM comments c JOIN users p ON c.author_id=p.id
  WHERE c.article_id=a.id AND NOT hidden),'[]') discussion
  FROM articles a JOIN users u ON a.author_id=u.id WHERE a.slug=$2

@@ -118,7 +118,7 @@ function Account() {
   return (
     <Menu.Root>
       <Menu.Trigger aria-label="Account" className="account">
-        <Avatar id={user.id} size={36} />
+        <Avatar src={user.avatar} id={user.id} size={36} />
         <ChevronDown size={16} />
       </Menu.Trigger>
       <Menu.Portal>

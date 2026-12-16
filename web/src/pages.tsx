@@ -22,6 +22,7 @@ import {
 import { Articles } from "./ui";
 import { Byline, Button, Empty, Follow, Pending, Reactions, Tags } from "./ui";
 import { Avatar } from "./art";
+import { AvatarEditor } from "./avatar-editor";
 
 export function Profile() {
   const { id } = useParams();
@@ -37,7 +38,11 @@ export function Profile() {
     <>
       <section className="card profile">
         <div className="flex items-center gap-4 flex-wrap">
-          <Avatar id={p.id} size={66} />
+          {own ? (
+            <AvatarEditor user={p} />
+          ) : (
+            <Avatar id={p.id} src={p.avatar} size={66} />
+          )}
           <div className="grow">
             <h1>{p.name}</h1>
             <p>{p.bio}</p>
@@ -223,7 +228,7 @@ export function ArticlePage() {
           <div key={c.id} className="comment">
             <div className="by">
               <Link to={"/people/" + c.author_id}>
-                <Avatar id={c.author_id} size={28} />
+                <Avatar src={c.avatar} id={c.author_id} size={28} />
                 {c.name}
               </Link>{" "}
               · {time(c.at)}

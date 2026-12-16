@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 
 export function Mark() {
   return (
@@ -22,7 +22,27 @@ const faces = [
   ["#ffde90", "#ecb389", "#28242b", "#405272"],
   ["#caddfb", "#bd704b", "#4a251f", "#5b59ac"],
 ];
-export function Avatar({ id, size = 34 }: { id: number; size?: number }) {
+export function Avatar({
+  id,
+  size = 34,
+  src,
+}: {
+  id: number;
+  size?: number;
+  src?: string | null;
+}) {
+  const [failed, setFailed] = useState<string>();
+  if (src && src !== failed)
+    return (
+      <img
+        alt=""
+        width={size}
+        height={size}
+        className="shrink-0 rounded-full object-cover"
+        src={src}
+        onError={() => setFailed(src)}
+      />
+    );
   const n = (id + 5) % 6,
     [bg, skin, hair, shirt] = faces[n];
   return (

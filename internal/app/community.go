@@ -33,7 +33,7 @@ func (s *server) topics(w http.ResponseWriter, r *http.Request, u db.User) error
 	return reply(w, data)
 }
 
-const authors = `SELECT u.id,u.name,u.bio, count(a.id) articles,
+const authors = `SELECT u.id,u.name,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, count(a.id) articles,
  (SELECT count(*) FROM author_follows WHERE author=u.id) followers,
  EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=u.id) following,
  CASE WHEN $2::boolean THEN COALESCE(sum((SELECT sum(delta) FROM reputation_events WHERE article_id=a.id)),0) END karma
