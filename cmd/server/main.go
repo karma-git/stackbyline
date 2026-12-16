@@ -1,0 +1,52 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/karma-git/engineering-community/internal/app"
+	"github.com/karma-git/engineering-community/internal/store"
+)
+
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	cfg, err := app.ConfigFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pool.Close()
+	if err = store.Migrate(ctx, pool); err != nil {
+		log.Fatal(err)
+	}
+	h, err := app.New(ctx, cfg, pool)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &http.Server{Addr: cfg.Addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	done := make(chan error, 1)
+	go func() { log.Printf("serving on %s (demo=%t)", cfg.Addr, cfg.Demo); done <- srv.ListenAndServe() }()
+	select {
+	case <-ctx.Done():
+		stop, release := context.WithTimeout(context.Background(), 10*time.Second)
+		defer release()
+		if err := srv.Shutdown(stop); err != nil {
+			log.Print(err)
+		}
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}
+}

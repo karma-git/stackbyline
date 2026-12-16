@@ -1,0 +1,17 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { writeFileSync } from "node:fs";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "embed-placeholder",
+      closeBundle() {
+        writeFileSync("dist/.keep", "\n");
+      },
+    },
+  ],
+});

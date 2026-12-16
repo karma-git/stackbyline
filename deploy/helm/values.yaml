@@ -1,0 +1,9 @@
+image: engineering-community:0.1.0
+existingSecret: relay-config
+storageSize: 5Gi
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 1Gi

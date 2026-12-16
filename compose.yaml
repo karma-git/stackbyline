@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: community
+      POSTGRES_USER: community
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U community -d community"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgres://community:${POSTGRES_PASSWORD}@postgres:5432/community?sslmode=disable
+      BASE_URL: ${BASE_URL:?Set BASE_URL}
+      DEMO: ${DEMO:-false}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_GROUP: ${OIDC_GROUP:-}
+      ADMIN_SUBJECT: ${ADMIN_SUBJECT:-}
+      DEFAULT_ROLE: ${DEFAULT_ROLE:-author}
+      ENABLE_RANKING: ${ENABLE_RANKING:-false}
+    volumes:
+      - media:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  pgdata:
+  media:

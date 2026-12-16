@@ -1,0 +1,13 @@
+/web/node_modules/
+/web/dist/*
+/web/test-results/
+/web/playwright-report/
+/bin/
+/data/
+.env
+.env.*
+!.env.example
+/backups/
+*.log
+*.tgz
+!/web/dist/.keep

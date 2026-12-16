@@ -1,0 +1,229 @@
+import { type ButtonHTMLAttributes } from "react";
+import { clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
+import { cva, type VariantProps } from "class-variance-authority";
+import { Link } from "react-router";
+import {
+  Plus,
+  Check,
+  Bookmark,
+  MessageSquare,
+  Heart,
+  FileText,
+} from "lucide-react";
+import { Avatar, Cover, tagColor } from "./art";
+import {
+  type Article,
+  type Topic,
+  type Person,
+  useSession,
+  topicPath,
+  time,
+  mutate,
+  handleError,
+} from "./api";
+
+const button = cva("btn", {
+  variants: {
+    variant: {
+      primary: "primary",
+      outline: "outline-btn",
+      ghost: "ghost",
+      active: "active-btn",
+    },
+  },
+  defaultVariants: { variant: "primary" },
+});
+export function Button({
+  className,
+  variant,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button>) {
+  return (
+    <button
+      className={twMerge(clsx(button({ variant }), className))}
+      {...props}
+    />
+  );
+}
+export function Pending({ error }: { error?: string }) {
+  return (
+    <div className="empty" role="status">
+      {error || "Loading…"}
+    </div>
+  );
+}
+export function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="empty">
+      <FileText size={30} />
+      {children}
+    </div>
+  );
+}
+export function Follow({
+  author,
+  tag,
+  active,
+  small = false,
+}: {
+  author?: number;
+  tag?: string;
+  active: boolean;
+  small?: boolean;
+}) {
+  if (useSession().user.id === author) return null;
+  const label = (active ? "Unfollow " : "Follow ") + (tag || "author");
+  return (
+    <Button
+      variant={active ? "active" : "outline"}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={small ? "small" : ""}
+      onClick={() =>
+        mutate("follow", { author, tag, active: !active }).catch(handleError)
+      }
+    >
+      {active ? <Check /> : <Plus />}
+      {!small && (active ? "Following" : "Follow")}
+    </Button>
+  );
+}
+export function TopicRow({ item: t }: { item: Topic }) {
+  return (
+    <div className="topic-row">
+      <Link to={topicPath(t.tag)}>
+        <span style={{ color: tagColor(t.tag) }}>#</span>
+        {t.tag}
+      </Link>
+      <Follow tag={t.tag} active={t.following} small />
+    </div>
+  );
+}
+export function PersonRow({
+  person: p,
+  compact = false,
+}: {
+  person: Person;
+  compact?: boolean;
+}) {
+  return (
+    <div className="person-row">
+      <Link to={"/people/" + p.id}>
+        <Avatar id={p.id} size={compact ? 36 : 48} />
+        <div>
+          <b>{p.name}</b>
+          <small>{compact ? p.bio || p.articles + " articles" : p.bio}</small>
+          {!compact && (
+            <small>
+              {p.articles} articles · {p.followers} followers{" "}
+              {p.karma != null && "· " + p.karma + " karma"}
+            </small>
+          )}
+        </div>
+      </Link>
+      {!compact ? (
+        <Follow author={p.id} active={p.following} />
+      ) : (
+        <span className="metric">
+          {p.karma != null ? "+" + p.karma : p.articles}
+        </span>
+      )}
+    </div>
+  );
+}
+export function Tags({ tags }: { tags: string[] }) {
+  return (
+    <div className="tags">
+      {tags.map((t) => (
+        <Link key={t} to={topicPath(t)}>
+          {t}
+        </Link>
+      ))}
+    </div>
+  );
+}
+export function Byline({ item: a }: { item: Article }) {
+  return (
+    <div className="by">
+      <Link to={"/people/" + a.author_id}>
+        <Avatar id={a.author_id} size={28} />
+        {a.author}
+      </Link>
+      <span>·</span>
+      <time dateTime={a.published_at || a.updated_at}>
+        {time(a.published_at || a.updated_at)}
+      </time>
+    </div>
+  );
+}
+export function Reactions({ item: a }: { item: Article }) {
+  const { user } = useSession();
+  const change = (name: string, active: boolean) =>
+    mutate("articles/" + a.id + "/" + name, { active }).catch(handleError);
+  return (
+    <div className="reactions">
+      <button
+        className={a.voted ? "liked" : ""}
+        aria-label={(a.voted ? "Remove appreciation" : "Mark as helpful") + ", " + a.votes}
+        title={a.author_id === user.id ? "Appreciations" : "Helpful"}
+        aria-pressed={a.voted}
+        disabled={a.author_id === user.id}
+        onClick={() => change("vote", !a.voted)}
+      >
+        <Heart fill={a.voted ? "currentColor" : "none"} />
+        {a.votes}
+      </button>
+      <Link
+        to={"/article/" + a.slug + "#discussion"}
+        aria-label={a.comments + " comments"}
+      >
+        <MessageSquare />
+        {a.comments}
+      </Link>
+      <span>{a.minutes} min read</span>
+      <button
+        className={"ml-auto " + (a.bookmarked ? "liked" : "")}
+        title={a.bookmarked ? "Remove bookmark" : "Bookmark"}
+        aria-pressed={a.bookmarked}
+        onClick={() => change("bookmark", !a.bookmarked)}
+      >
+        <Bookmark fill={a.bookmarked ? "currentColor" : "none"} />
+      </button>
+    </div>
+  );
+}
+export function Card({ item: a }: { item: Article }) {
+  const draft = a.status === "draft",
+    path = (draft ? "/edit/" : "/article/") + a.slug;
+  return (
+    <article className="card feed-card">
+      <div className="entry">
+        <div className="summary">
+          <Byline item={a} />
+          <h2>
+            <Link to={path}>{a.title || "Untitled draft"}</Link>
+          </h2>
+          {a.description && <p>{a.description}</p>}
+          <Tags tags={a.tags} />
+        </div>
+        <Link
+          to={path}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="illustration"
+        >
+          <Cover tag={a.tags[0] || "go"} />
+        </Link>
+      </div>
+      {draft ? (
+        <Link to={path} className="accent">
+          Continue editing →
+        </Link>
+      ) : (
+        <Reactions item={a} />
+      )}
+    </article>
+  );
+}

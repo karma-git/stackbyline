@@ -1,0 +1,276 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useLocation } from "react-router";
+import {
+  Archive,
+  ArrowLeft,
+  Download,
+  PenLine,
+  Trash2,
+  BadgeCheck,
+} from "lucide-react";
+import {
+  type Person,
+  type Article,
+  type Skill,
+  handleError,
+  mutate,
+  time,
+  useData,
+  useSession,
+  topicPath,
+} from "./api";
+import { Articles } from "./main";
+import { Byline, Button, Empty, Follow, Pending, Reactions, Tags } from "./ui";
+import { Avatar } from "./art";
+
+export function Profile() {
+  const { id } = useParams();
+  const { user } = useSession();
+  const { data, error } = useData<{ person: Person; skills: Skill[] }>(
+    "people/" + id,
+  );
+  const [edit, setEdit] = useState(false);
+  if (!data) return <Pending error={error} />;
+  const { person: p, skills } = data,
+    own = p.id === user.id;
+  return (
+    <>
+      <section className="card profile">
+        <div className="flex items-center gap-4 flex-wrap">
+          <Avatar id={p.id} size={66} />
+          <div className="grow">
+            <h1>{p.name}</h1>
+            <p>{p.bio}</p>
+          </div>
+          {own ? (
+            <Button variant="outline" onClick={() => setEdit(!edit)}>
+              Edit bio
+            </Button>
+          ) : (
+            <Follow author={p.id} active={p.following} />
+          )}
+        </div>
+        {own && edit && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              mutate("me", { bio: new FormData(e.currentTarget).get("bio") })
+                .then(() => setEdit(false))
+                .catch(handleError);
+            }}
+          >
+            <input
+              className="field"
+              aria-label="Bio"
+              placeholder="What are you working on?"
+              defaultValue={p.bio}
+              name="bio"
+              maxLength={180}
+            />
+            <Button>Save</Button>
+          </form>
+        )}
+        <div className="stats">
+          <b>{p.articles}</b> articles · <b>{p.followers}</b> followers{" "}
+          {p.karma != null && (
+            <>
+              · <b>{p.karma}</b> karma
+            </>
+          )}
+        </div>
+        {skills.length > 0 && (
+          <>
+            <h2>Expertise</h2>
+            {skills.map((t) => (
+              <div className="skill" key={t.tag}>
+                <Link to={topicPath(t.tag)}>#{t.tag}</Link>
+                <span>
+                  {t.articles} {t.articles === 1 ? "article" : "articles"}
+                </span>
+                <Button
+                  variant={t.endorsed ? "active" : "outline"}
+                  disabled={own}
+                  aria-pressed={t.endorsed}
+                  onClick={() =>
+                    mutate("endorse", {
+                      author: p.id,
+                      tag: t.tag,
+                      active: !t.endorsed,
+                    }).catch(handleError)
+                  }
+                >
+                  <BadgeCheck />
+                  {own
+                    ? "Endorsements"
+                    : t.endorsed
+                      ? "Endorsed"
+                      : "Endorse"} · {t.endorsements}
+                </Button>
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+      <h2 className="sub">Articles</h2>
+      <Articles query={"author=" + id} />
+    </>
+  );
+}
+
+export function ArticlePage() {
+  const { slug } = useParams();
+  const { data: a, error } = useData<Article>("articles/" + slug);
+  const { user } = useSession();
+  const [body, setBody] = useState("");
+  const nav = useNavigate();
+  const { hash } = useLocation();
+  const article = useRef<HTMLDivElement>(null);
+  const [toc, setToc] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    const headings = article.current?.querySelectorAll("h2,h3");
+    if (headings)
+      setToc(
+        Array.from(headings, (h, i) => {
+          h.id = "heading-" + i;
+          return { id: h.id, title: h.textContent || "" };
+        }),
+      );
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [a, hash]);
+  if (!a) return <Pending error={error} />;
+  const owner = a.author_id === user.id;
+  return (
+    <>
+      <div className="article-actions">
+        <Link to="/">
+          <ArrowLeft />
+          Feed
+        </Link>
+        <a href={"/api/articles/" + slug + "/export"} className="ml-auto">
+          <Download />
+          Markdown
+        </a>
+        {owner && (
+          <Link to={"/edit/" + slug}>
+            <PenLine />
+            Edit
+          </Link>
+        )}
+        {user.role === "admin" && (
+          <button
+            title="Archive article"
+            onClick={() => {
+              if (
+                confirm(
+                  "Archive this article and remove it from the community?",
+                )
+              )
+                mutate("articles/" + a.id + "/archive", {}, "POST")
+                  .then(() => nav("/"))
+                  .catch(handleError);
+            }}
+          >
+            <Archive />
+          </button>
+        )}
+      </div>
+      <article className="card reader">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <Byline item={a} />
+          <Follow author={a.author_id} active={a.following} />
+        </div>
+        <h1>{a.title}</h1>
+        <p className="lead">{a.description}</p>
+        <Tags tags={a.tags} />
+        {toc.length > 1 && (
+          <details>
+            <summary>On this page</summary>
+            {toc.map((t) => (
+              <a href={"#" + t.id} key={t.id}>
+                {t.title}
+              </a>
+            ))}
+          </details>
+        )}
+        <div
+          className="prose"
+          ref={article}
+          dangerouslySetInnerHTML={{ __html: a.html }}
+        />
+        <Reactions item={a} />
+      </article>
+      <section id="discussion" className="card discussion">
+        <h2>Discussion ({a.comments})</h2>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            mutate("articles/" + a.id + "/comments", { body }, "POST")
+              .then(() => setBody(""))
+              .catch(handleError);
+          }}
+        >
+          <textarea
+            aria-label="Comment"
+            className="field"
+            placeholder="Share your experience…"
+            maxLength={4000}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+          />
+          <Button disabled={!body.trim()}>Comment</Button>
+        </form>
+        {a.discussion.map((c) => (
+          <div key={c.id} className="comment">
+            <div className="by">
+              <Link to={"/people/" + c.author_id}>
+                <Avatar id={c.author_id} size={28} />
+                {c.name}
+              </Link>{" "}
+              · {time(c.at)}
+              {(c.author_id === user.id || user.role === "admin") && (
+                <button
+                  title="Remove comment"
+                  className="ml-auto"
+                  onClick={() => {
+                    if (confirm("Remove this comment?"))
+                      mutate("comments/" + c.id, undefined, "DELETE").catch(
+                        handleError,
+                      );
+                  }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+            <p>{c.body}</p>
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+export function Audit() {
+  const { data, error } =
+    useData<
+      { id: number; name: string; action: string; target: number; at: string }[]
+    >("audit");
+  return (
+    <>
+      <h1>Moderation log</h1>
+      <div className="card mt-5 p-6">
+        {!data ? (
+          <Pending error={error} />
+        ) : !data.length ? (
+          <Empty>No actions yet</Empty>
+        ) : (
+          data.map((row) => (
+            <p key={row.id}>
+              {row.name} · {row.action.replace("_", " ")} #{row.target} ·{" "}
+              {time(row.at)}
+            </p>
+          ))
+        )}
+      </div>
+    </>
+  );
+}

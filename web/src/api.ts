@@ -1,0 +1,127 @@
+import { createContext, useContext, useEffect, useState } from "react";
+export type User = {
+  id: number;
+  name: string;
+  bio: string;
+  role: "admin" | "member" | "author";
+};
+export type Session = { user: User; demo: boolean; ranking: boolean };
+export type Person = User & {
+  articles: number;
+  followers: number;
+  karma: number | null;
+  following: boolean;
+};
+export type Skill = {
+  tag: string;
+  articles: number;
+  endorsements: number;
+  endorsed: boolean;
+};
+export type Topic = { tag: string; articles: number; following: boolean };
+export type Doc = {
+  title: string;
+  description: string;
+  tags: string[];
+  body: string;
+};
+export type Article = Doc & {
+  id: number;
+  slug: string;
+  status: "draft" | "published";
+  author: string;
+  author_id: number;
+  bio: string;
+  html: string;
+  version: number;
+  updated_at: string;
+  published_at: string;
+  minutes: number;
+  comments: number;
+  votes: number;
+  voted: boolean;
+  bookmarked: boolean;
+  following: boolean;
+  discussion: {
+    id: number;
+    name: string;
+    author_id: number;
+    at: string;
+    body: string;
+  }[];
+};
+
+export const Current = createContext<Session>(null!);
+export const useSession = () => useContext(Current);
+export async function api<T = unknown>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const raw = body instanceof Blob;
+  const res = await fetch("/api/" + path, {
+    method,
+    headers: {
+      "X-Community": "1",
+      ...(!raw && body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: raw ? body : JSON.stringify(body),
+  });
+  if (res.status === 401) location.reload();
+  const data = await res.json().catch(() => ({ error: "Unexpected response" }));
+  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  return data;
+}
+export function refresh() {
+  window.dispatchEvent(new Event("refresh"));
+}
+export function notify(message: string) {
+  window.dispatchEvent(new CustomEvent("toast", { detail: message }));
+}
+export function handleError(err: unknown) {
+  notify(err instanceof Error ? err.message : String(err));
+}
+export async function mutate(path: string, body?: unknown, method = "PUT") {
+  await api(path, method, body);
+  refresh();
+}
+export function useData<T>(path: string) {
+  const [state, set] = useState<{ path: string; data?: T; error?: string }>({
+    path,
+  });
+  useEffect(() => {
+    let request = 0;
+    function load() {
+      const current = ++request;
+      api<T>(path)
+        .then((data) => {
+          if (request === current) set({ path, data });
+        })
+        .catch((e) => {
+          if (request === current) set({ path, error: e.message });
+        });
+    }
+    load();
+    window.addEventListener("refresh", load);
+    return () => {
+      request++;
+      window.removeEventListener("refresh", load);
+    };
+  }, [path]);
+  return state.path === path
+    ? state
+    : { path, data: undefined, error: undefined };
+}
+export const topicPath = (t: string) => "/topic/" + encodeURIComponent(t);
+export function time(iso: string) {
+  const elapsed = Math.max(0, (Date.now() - Date.parse(iso)) / 60000);
+  if (elapsed < 1) return "Just now";
+  if (elapsed < 60) return Math.floor(elapsed) + "m ago";
+  if (elapsed < 1440) return Math.floor(elapsed / 60) + "h ago";
+  if (elapsed < 10080) return Math.floor(elapsed / 1440) + "d ago";
+  return new Date(iso).toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
