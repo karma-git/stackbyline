@@ -2,7 +2,7 @@ import { type ButtonHTMLAttributes } from "react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
   Plus,
   Check,
@@ -17,6 +17,7 @@ import {
   type Topic,
   type Person,
   useSession,
+  useData,
   topicPath,
   time,
   mutate,
@@ -126,7 +127,10 @@ export function PersonRow({
       {!compact ? (
         <Follow author={p.id} active={p.following} />
       ) : (
-        <span className="metric">
+        <span
+          className="metric"
+          title={p.karma != null ? "Karma" : "Published articles"}
+        >
           {p.karma != null ? "+" + p.karma : p.articles}
         </span>
       )}
@@ -166,7 +170,9 @@ export function Reactions({ item: a }: { item: Article }) {
     <div className="reactions">
       <button
         className={a.voted ? "liked" : ""}
-        aria-label={(a.voted ? "Remove appreciation" : "Mark as helpful") + ", " + a.votes}
+        aria-label={
+          (a.voted ? "Remove appreciation" : "Mark as helpful") + ", " + a.votes
+        }
         title={a.author_id === user.id ? "Appreciations" : "Helpful"}
         aria-pressed={a.voted}
         disabled={a.author_id === user.id}
@@ -225,5 +231,48 @@ export function Card({ item: a }: { item: Article }) {
         <Reactions item={a} />
       )}
     </article>
+  );
+}
+
+export function Articles({
+  query,
+  empty = "No articles here yet.",
+}: {
+  query: string;
+  empty?: string;
+}) {
+  const [params, setParams] = useSearchParams();
+  const offset = Math.max(0, Number(params.get("offset")) || 0);
+  const { data, error } = useData<Article[]>(
+    "articles?" + query + "&offset=" + offset,
+  );
+  if (!data) return <Pending error={error} />;
+  function move(n: number) {
+    params.set("offset", String(n));
+    setParams(params);
+  }
+  return (
+    <>
+      {!data.length && <Empty>{empty}</Empty>}
+      {data.map((a) => (
+        <Card key={a.id} item={a} />
+      ))}
+      <div className="flex justify-between">
+        {offset > 0 && (
+          <Button variant="outline" onClick={() => move(offset - 20)}>
+            Previous
+          </Button>
+        )}
+        {data.length === 20 && (
+          <Button
+            variant="outline"
+            className="ml-auto"
+            onClick={() => move(offset + 20)}
+          >
+            Next
+          </Button>
+        )}
+      </div>
+    </>
   );
 }

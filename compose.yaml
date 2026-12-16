@@ -30,8 +30,9 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_GROUP: ${OIDC_GROUP:-}
       ADMIN_SUBJECT: ${ADMIN_SUBJECT:-}
-      DEFAULT_ROLE: ${DEFAULT_ROLE:-author}
+      DEFAULT_ROLE: ${DEFAULT_ROLE:-}
       ENABLE_RANKING: ${ENABLE_RANKING:-false}
+      PUBLIC_READ: ${PUBLIC_READ:-false}
     volumes:
       - media:/data
     read_only: true

@@ -21,6 +21,7 @@ import {
   useSession,
   handleError,
   notify,
+  refresh,
 } from "./api";
 import { Button, Pending } from "./ui";
 const extensions = [
@@ -59,7 +60,7 @@ function Form({ initial }: { initial?: Article }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | undefined>(initial);
-  const published = initial?.status === "published";
+  const [published, setPublished] = useState(initial?.status === "published");
   const nav = useNavigate();
   const view = useRef<EditorView | null>(null);
   const change = useRef(0);
@@ -68,6 +69,7 @@ function Form({ initial }: { initial?: Article }) {
   const saving = useRef(false);
   function patch(update: Partial<Doc>) {
     change.current++;
+    if (error && !error.includes("version has changed")) setError("");
     setDirty(true);
     setDoc((prev) => ({ ...prev, ...update }));
   }
@@ -83,10 +85,12 @@ function Form({ initial }: { initial?: Article }) {
         { ...doc, version: snapshot?.version || 0, status },
       );
       setSnapshot(next);
+      setPublished(status === "published");
       setError("");
       if (sequence === change.current) {
         setDirty(false);
         if (leave) {
+          refresh();
           notify(
             status === "published" ? "Article published" : "Saved to drafts",
           );

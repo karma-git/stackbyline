@@ -5,7 +5,12 @@ export type User = {
   bio: string;
   role: "admin" | "member" | "author";
 };
-export type Session = { user: User; demo: boolean; ranking: boolean };
+export type Session = {
+  user: User;
+  demo: boolean;
+  ranking: boolean;
+  public: boolean;
+};
 export type Person = User & {
   articles: number;
   followers: number;

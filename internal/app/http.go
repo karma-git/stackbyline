@@ -25,13 +25,19 @@ import (
 
 type Config struct {
 	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
-	Demo, Ranking                                                                   bool
+	Demo, Ranking, Public                                                           bool
 }
 
 func ConfigFromEnv() (Config, error) {
 	get := os.Getenv
-	c := Config{Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"), Media: get("MEDIA_DIR"),
-		Demo: get("DEMO") == "true", Ranking: get("ENABLE_RANKING") == "true", Issuer: get("OIDC_ISSUER"), ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"), Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"), DefaultRole: get("DEFAULT_ROLE")}
+	c := Config{
+		Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
+		Media: get("MEDIA_DIR"), Issuer: get("OIDC_ISSUER"),
+		ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"),
+		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
+		Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
+		Ranking: get("ENABLE_RANKING") == "true", DefaultRole: get("DEFAULT_ROLE"),
+	}
 	if c.Addr == "" {
 		c.Addr = ":3000"
 	}
@@ -40,6 +46,9 @@ func ConfigFromEnv() (Config, error) {
 	}
 	if c.DefaultRole == "" {
 		c.DefaultRole = "author"
+		if c.Public {
+			c.DefaultRole = "member"
+		}
 	}
 	if c.DefaultRole != "member" && c.DefaultRole != "author" {
 		return c, errors.New("DEFAULT_ROLE must be author or member")
@@ -49,7 +58,7 @@ func ConfigFromEnv() (Config, error) {
 		return c, errors.New("BASE_URL must be an origin")
 	}
 	if c.Demo {
-		if (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.Scheme != "http" || c.Issuer != "" {
+		if c.Public || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.Scheme != "http" || c.Issuer != "" {
 			return c, errors.New("demo requires a dedicated local HTTP origin and no OIDC")
 		}
 	} else if u.Scheme != "https" || !strings.HasPrefix(c.Issuer, "https://") || c.ClientID == "" || c.Secret == "" {
@@ -109,7 +118,14 @@ func (s *server) handle(fn endpoint, private bool) http.HandlerFunc {
 			}
 		}
 		var u db.User
-		if c, e := r.Cookie("session"); e == nil {
+		if r.Header.Get("Authorization") != "" {
+			var e error
+			u, e = s.tokenUser(r)
+			if e != nil {
+				fail(w, e)
+				return
+			}
+		} else if c, e := r.Cookie("session"); e == nil {
 			u, e = s.q.SessionUser(ctx, digest(c.Value))
 			if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 				fail(w, e)
@@ -119,6 +135,12 @@ func (s *server) handle(fn endpoint, private bool) http.HandlerFunc {
 		if private && u.ID == 0 {
 			fail(w, problem{401, "Sign in to continue"})
 			return
+		}
+		if s.Public && u.ID != 0 && r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/logout" {
+			if e := s.limit(ctx, u.ID); e != nil {
+				fail(w, e)
+				return
+			}
 		}
 		if err := fn(w, r, u); err != nil {
 			fail(w, err)
@@ -140,7 +162,13 @@ func fail(w http.ResponseWriter, err error) {
 
 func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error) {
 	s := &server{Config: c, pool: pool, q: db.New(pool)}
+	if c.Public && c.Demo {
+		return nil, errors.New("demo mode cannot be public")
+	}
 	if err := os.MkdirAll(c.Media, 0700); err != nil {
+		return nil, err
+	}
+	if err := s.bind(ctx); err != nil {
 		return nil, err
 	}
 	mux := http.NewServeMux()
@@ -165,7 +193,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		}
 	})
 	mux.HandleFunc("GET /api/me", s.handle(func(w http.ResponseWriter, r *http.Request, u db.User) error {
-		return reply(w, object{"user": u, "demo": s.Demo, "ranking": s.Ranking})
+		return reply(w, object{"user": u, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
 		"POST /api/logout": s.logout, "PUT /api/me": s.editBio,
@@ -178,9 +206,10 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		"PUT /api/articles/{id}/vote": s.react, "PUT /api/articles/{id}/bookmark": s.react,
 		"POST /api/articles/{id}/comments": s.comment,
 		"DELETE /api/comments/{id}":        s.removeComment, "POST /api/articles/{id}/archive": s.archive,
-		"GET /api/audit": s.audit,
+		"GET /api/audit":  s.audit,
+		"GET /api/tokens": s.tokens, "POST /api/tokens": s.tokens, "DELETE /api/tokens/{id}": s.tokens,
 	} {
-		mux.HandleFunc(pattern, s.handle(fn, true))
+		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && pattern == "GET /media/{asset}")))
 	}
 	mux.HandleFunc("GET /api/", http.NotFound)
 	files := web.Files()
@@ -192,6 +221,13 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	index, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		return nil, errors.New("missing React bundle, run npm --prefix web run build first")
+	}
+	if c.Public {
+		mux.HandleFunc("GET /{$}", s.handle(s.publicView(index), false))
+		mux.HandleFunc("GET /article/{slug}", s.handle(s.publicView(index), false))
+		mux.HandleFunc("GET /feed.xml", s.handle(s.rss, false))
+	} else {
+		mux.HandleFunc("GET /feed.xml", http.NotFound)
 	}
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -19,7 +19,7 @@ import {
   useSession,
   topicPath,
 } from "./api";
-import { Articles } from "./main";
+import { Articles } from "./ui";
 import { Byline, Button, Empty, Follow, Pending, Reactions, Tags } from "./ui";
 import { Avatar } from "./art";
 
@@ -131,7 +131,7 @@ export function ArticlePage() {
     if (headings)
       setToc(
         Array.from(headings, (h, i) => {
-          h.id = "heading-" + i;
+          if (!h.id) h.id = "heading-" + i;
           return { id: h.id, title: h.textContent || "" };
         }),
       );

@@ -14,6 +14,6 @@ app="$(docker compose ps -aq app)"
 test -n "$app"
 docker run --rm -i --network none --volumes-from "$app" --entrypoint tar postgres:18 -C /data -xf - < "$dir/media.tar"
 docker compose exec -T postgres pg_restore --exit-on-error --no-owner --single-transaction -U community -d community < "$dir/database.dump"
-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U community -d community -c 'TRUNCATE sessions, login_attempts'
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U community -d community -c 'TRUNCATE sessions, login_attempts, api_tokens'
 docker compose up -d --no-build app
 docker compose ps

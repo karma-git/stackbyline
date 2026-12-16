@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -127,9 +128,10 @@ func (s *server) importMD(w http.ResponseWriter, r *http.Request, u db.User) err
 }
 func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error {
 	var d document.Document
+	var version int
 	slug := r.PathValue("slug")
-	err := s.pool.QueryRow(r.Context(), `SELECT title,description,tags,body_md FROM articles
- WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, u.ID).Scan(&d.Title, &d.Description, &d.Tags, &d.Body)
+	err := s.pool.QueryRow(r.Context(), `SELECT title,description,tags,body_md,version FROM articles
+ WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, u.ID).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &version)
 	if err != nil {
 		return err
 	}
@@ -138,6 +140,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 		return err
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("X-Article-Version", strconv.Itoa(version))
 	w.Header().Set("Content-Disposition", "attachment; filename="+slug+".md")
 	_, err = w.Write(b)
 	return err

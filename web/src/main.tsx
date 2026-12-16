@@ -24,6 +24,7 @@ import {
   Hash,
   House,
   LockKeyhole,
+  KeyRound,
   LogOut,
   Menu as MenuIcon,
   PenLine,
@@ -37,13 +38,11 @@ import {
 } from "lucide-react";
 import {
   type Session,
-  type Article,
   type Topic,
   type Person,
   Current,
   api,
   handleError,
-  refresh,
   topicPath,
   useData,
   useSession,
@@ -51,7 +50,7 @@ import {
 import { Mark, Avatar, tagColor } from "./art";
 import {
   Button,
-  Card,
+  Articles,
   Empty,
   Follow,
   Pending,
@@ -59,6 +58,7 @@ import {
   TopicRow,
 } from "./ui";
 import { ArticlePage, Profile, Audit } from "./pages";
+import { Tokens } from "./tokens";
 import "./styles.css";
 const Editor = lazy(() => import("./editor"));
 
@@ -130,6 +130,10 @@ function Account() {
             <UserRound />
             My profile
           </Menu.Item>
+          <Menu.Item onSelect={() => navigate("/tokens")}>
+            <KeyRound />
+            API tokens
+          </Menu.Item>
           {user.role === "admin" && (
             <Menu.Item onSelect={() => navigate("/audit")}>
               <ShieldCheck />
@@ -168,7 +172,7 @@ function Account() {
   );
 }
 function Nav({ topics }: { topics: Topic[] }) {
-  const { user, demo } = useSession();
+  const { user, demo, public: visible } = useSession();
   const nav = [
     ["/", "Home", House],
     ["/topics", "Topics", Hash],
@@ -200,8 +204,14 @@ function Nav({ topics }: { topics: Topic[] }) {
         Explore topics
       </Link>
       <div className="private">
-        <LockKeyhole />
-        {demo ? "Local demo" : "Private community"}
+        {visible ? <Rss /> : <LockKeyhole />}
+        {demo ? (
+          "Local demo"
+        ) : visible ? (
+          <a href="/feed.xml">Public RSS</a>
+        ) : (
+          "Private community"
+        )}
       </div>
     </nav>
   );
@@ -319,48 +329,6 @@ function Right({ topics }: { topics: Topic[] }) {
   );
 }
 
-export function Articles({
-  query,
-  empty = "No articles here yet.",
-}: {
-  query: string;
-  empty?: string;
-}) {
-  const [params, setParams] = useSearchParams();
-  const offset = Math.max(0, Number(params.get("offset")) || 0);
-  const { data, error } = useData<Article[]>(
-    "articles?" + query + "&offset=" + offset,
-  );
-  if (!data) return <Pending error={error} />;
-  function move(n: number) {
-    params.set("offset", String(n));
-    setParams(params);
-  }
-  return (
-    <>
-      {!data.length && <Empty>{empty}</Empty>}
-      {data.map((a) => (
-        <Card key={a.id} item={a} />
-      ))}
-      <div className="flex justify-between">
-        {offset > 0 && (
-          <Button variant="outline" onClick={() => move(offset - 20)}>
-            Previous
-          </Button>
-        )}
-        {data.length === 20 && (
-          <Button
-            variant="outline"
-            className="ml-auto"
-            onClick={() => move(offset + 20)}
-          >
-            Next
-          </Button>
-        )}
-      </div>
-    </>
-  );
-}
 function Feed({ topics }: { topics: Topic[] }) {
   const { pathname } = useLocation();
   const { tag } = useParams();
@@ -496,9 +464,6 @@ function Workspace() {
   const { data: topics = [], error } = useData<Topic[]>("topics");
   const { pathname } = useLocation();
   const editing = pathname === "/write" || pathname.startsWith("/edit/");
-  useEffect(() => {
-    refresh();
-  }, [pathname]);
   return (
     <>
       <Header topics={topics} />
@@ -529,6 +494,7 @@ function Workspace() {
               <Route path="/people" element={<Directory topics={topics} />} />
               <Route path="/people/:id" element={<Profile />} />
               <Route path="/article/:slug" element={<ArticlePage />} />
+              <Route path="/tokens" element={<Tokens />} />
               <Route path="/audit" element={<Audit />} />
               <Route
                 path="*"
