@@ -51,9 +51,17 @@ paths:
           application/json:
             schema:
               type: object
+              minProperties: 1
+              additionalProperties: false
               properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 40
+                  description: Public display name. Include at least one letter or number and no @ sign. Omit to keep the current name.
                 bio:
                   type: string
+                  maxLength: 180
       responses:
         '200':
           description: Success

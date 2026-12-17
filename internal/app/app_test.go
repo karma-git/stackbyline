@@ -240,3 +240,34 @@ func TestFailClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestDisplayName(t *testing.T) {
+	pool := testPool(t)
+	h, err := New(context.Background(), Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir()}, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := client{h, nil}
+	owner := guest.login(t, "maya")
+	reader := guest.login(t, "sam")
+	guest.call(t, "PUT", "/api/me", object{"name": "Guest"}, 401)
+	for _, name := range []string{"", "  ", "abc@example.org", "a＠example.org", "A\nB", "A\u202eB", strings.Repeat("x", 41)} {
+		owner.call(t, "PUT", "/api/me", object{"name": name}, 400)
+	}
+	owner.call(t, "PUT", "/api/me", object{"id": 6, "name": "Other"}, 400)
+	owner.call(t, "PUT", "/api/me", object{"name": "  Μάγια  "}, 200)
+	data := owner.call(t, "GET", "/api/me", nil, 200)
+	if !strings.Contains(data, "Μάγια") || !strings.Contains(data, "Infrastructure engineer") {
+		t.Fatal(data)
+	}
+	owner.call(t, "PUT", "/api/me", object{"bio": "New bio"}, 200)
+	for _, path := range []string{"/api/people/2", "/api/articles?author=2"} {
+		data = reader.call(t, "GET", path, nil, 200)
+		if !strings.Contains(data, "Μάγια") || strings.Contains(data, "Maya Chen") {
+			t.Fatal(path)
+		}
+	}
+	if !strings.Contains(reader.call(t, "GET", "/api/me", nil, 200), "Sam Taylor") {
+		t.Fatal("other user changed")
+	}
+}
