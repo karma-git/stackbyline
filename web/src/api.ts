@@ -14,6 +14,7 @@ export type Session = {
   translation: boolean;
   speech: boolean;
   public: boolean;
+  privacy: boolean;
 };
 export type Person = User & {
   articles: number;
