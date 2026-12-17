@@ -11,6 +11,7 @@ export type Session = {
   demo: boolean;
   ranking: boolean;
   public: boolean;
+  privacy: boolean;
 };
 export type Person = User & {
   articles: number;

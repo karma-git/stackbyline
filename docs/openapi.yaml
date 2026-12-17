@@ -8,6 +8,17 @@ info:
 security:
 - session: []
 paths:
+  /privacy:
+    get:
+      summary: Public privacy notice when configured
+      security: []
+      responses:
+        '200':
+          description: HTML privacy notice
+          content:
+            text/html:
+              schema:
+                type: string
   /api/me:
     get:
       summary: Session and mode flags. Anonymous user id is zero
@@ -25,6 +36,8 @@ paths:
                   demo:
                     type: boolean
                   public:
+                    type: boolean
+                  privacy:
                     type: boolean
                   ranking:
                     type: boolean
