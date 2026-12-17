@@ -37,6 +37,8 @@ jobs:
       - run: go build -o bin/ ./cmd/...
       - run: cd web && npx playwright install --with-deps chromium
       - name: Browser flows
+        env:
+          ENABLE_MCP: "true"
         run: |
           DEMO=true BASE_URL=http://localhost:3000 DATABASE_URL="$TEST_DATABASE_URL" bin/server &
           trap 'kill "$!"' EXIT
