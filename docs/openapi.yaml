@@ -58,11 +58,17 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 40
-                  description: Public display name. Include at least one letter or number and no @ sign. Omit to keep the current name.
+                  description: Unique public display name, case insensitive. Include at least one letter or number and no @ sign. Omit to keep the current name.
                 bio:
                   type: string
                   maxLength: 180
       responses:
+        '409':
+          description: Display name already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '200':
           description: Success
           content:

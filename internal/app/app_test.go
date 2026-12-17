@@ -255,6 +255,12 @@ func TestDisplayName(t *testing.T) {
 		owner.call(t, "PUT", "/api/me", object{"name": name}, 400)
 	}
 	owner.call(t, "PUT", "/api/me", object{"id": 6, "name": "Other"}, 400)
+	owner.call(t, "PUT", "/api/me", object{"name": "  sAm TaYlOr  ", "bio": "lost"}, 409)
+	owner.call(t, "PUT", "/api/me", object{"name": "Straße"}, 200)
+	reader.call(t, "PUT", "/api/me", object{"name": "STRASSE"}, 409)
+	owner.call(t, "PUT", "/api/me", object{"name": "МАЙЯ"}, 200)
+	reader.call(t, "PUT", "/api/me", object{"name": "майя"}, 409)
+	owner.call(t, "PUT", "/api/me", object{"name": "майя"}, 200)
 	owner.call(t, "PUT", "/api/me", object{"name": "  Μάγια  "}, 200)
 	data := owner.call(t, "GET", "/api/me", nil, 200)
 	if !strings.Contains(data, "Μάγια") || !strings.Contains(data, "Infrastructure engineer") {

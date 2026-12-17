@@ -16,6 +16,9 @@ test("change your byline without changing your profile URL", async ({
   await name.fill("private@example.org");
   await save.click();
   await expect(name).toBeVisible();
+  await name.fill("sAM taylor");
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("taken");
   await name.fill("Maya Δ");
   await save.click();
   await expect(page.getByRole("heading", { name: "Maya Δ" })).toBeVisible();
