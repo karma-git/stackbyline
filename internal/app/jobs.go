@@ -82,6 +82,11 @@ func (s *server) processJob(ctx context.Context, id int64) error {
 		}
 		var failure string
 		switch j.Kind {
+		case "speech":
+			if s.Speech == nil {
+				return errDeferred
+			}
+			failure, retry, err = s.synthesize(ctx, tx, id, j)
 		case "translation":
 			if s.Translator == nil {
 				return errDeferred

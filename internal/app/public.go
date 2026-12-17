@@ -127,6 +127,14 @@ func (s *server) publicView(index []byte) endpoint {
 				return missing
 			}
 			p := items[0]
+			if s.Speech != nil {
+				if tracks, err := s.tracks(r.Context(), r.PathValue("slug"), 0); err == nil && len(tracks) > 0 {
+					if r.URL.Query().Get("lang") == "en" && len(tracks) == 2 {
+						tracks[0], tracks[1] = tracks[1], tracks[0]
+					}
+					model["Tracks"] = tracks
+				}
+			}
 			model["Article"], model["Title"], model["URL"], model["Description"] = p, p.Title, p.URL, p.Description
 		} else {
 			if len(items) > 20 {

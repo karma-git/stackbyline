@@ -26,6 +26,7 @@ paths:
                     type: boolean
                   public:
                     type: boolean
+                  speech: {type: boolean}
                   translation: {type: boolean}
                   brand:
                     type: object
@@ -308,6 +309,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/articles/{slug}/speech:
+    parameters:
+    - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Current ready tracks and author-only generation states
+      responses:
+        '200':
+          description: One entry per available language
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    lang: {type: string, enum: [ru,en]}
+                    version: {type: integer}
+                    state: {type: string, enum: [none,queued,failed,ready]}
+                    url: {type: string}
+                    error: {type: string}
+    post:
+      summary: Request or retry narration of a current publication as the author
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lang, version]
+              properties:
+                lang: {type: string, enum: [ru,en]}
+                version: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Job already exists or was queued}
+        '404': {description: Unavailable article or speech disabled}
+        '409': {description: Stale version}
+        '422': {description: Language not published}
+  /audio/{asset}:
+    get:
+      summary: Current narration, guest access only on public instances
+      parameters:
+      - {name: asset, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Audio
+          content:
+            audio/mpeg:
+              schema: {type: string, format: binary}
+        '206': {description: Partial audio}
+        '404': {description: No longer available}
   /api/translations:
     get:
       summary: List own current translation jobs awaiting review, completion or retry

@@ -673,6 +673,30 @@ nav .browse {
   background: var(--pale);
   color: var(--accent);
 }
+.speech {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 24px 0;
+  padding: clamp(12px, 3vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.speech b svg {
+  color: var(--accent);
+}
+.speech select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.speech audio {
+  width: 100%;
+  min-width: 0;
+}
 .review-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

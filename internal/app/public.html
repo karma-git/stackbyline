@@ -23,7 +23,14 @@ pre{padding:18px;border-radius:10px;overflow:auto}img{max-width:100%}table{displ
 <main>{{with .Article}}
 <article>{{if .English}}<div><a href="{{.OriginalURL}}" lang="ru">Русский</a> · <a href="{{.OriginalURL}}?lang=en">English</a>{{if .Stale}} <small>English translation of a previous revision</small>{{end}}</div>{{end}}
 <h1>{{.Title}}</h1><small>{{.Author}} · {{.Published.Format "2 Jan 2006"}}</small>
-<p>{{.Description}}</p>{{.Body}}</article>
+<p>{{.Description}}</p>
+{{with $.Tracks}}
+<section aria-label="Article audio">
+<label>Listen in <select id="track-language">{{range .}}<option value="{{.URL}}">{{if eq .Lang "ru"}}Русский{{else}}English{{end}}</option>{{end}}</select></label>
+<audio id="narration" controls preload="none" style="display:block;width:100%;margin:1em 0" src="{{(index . 0).URL}}"></audio>
+</section>
+{{end}}
+{{.Body}}</article>
 {{else}}
 <h1>Engineering articles</h1>
 <form action="/" method="get"><input type="search" aria-label="Search articles" placeholder="Search articles" name="q" value="{{.Search}}"></form>

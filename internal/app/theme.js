@@ -26,6 +26,14 @@
     if (e.key === key || e.key === null) apply(e.newValue);
   });
   document.addEventListener("DOMContentLoaded", () => {
+    const language = document.getElementById("track-language");
+    const audio = document.getElementById("narration");
+    if (language && audio) {
+      language.onchange = () => {
+        audio.pause();
+        audio.src = language.value;
+      };
+    }
     const picker = document.querySelector("#public-theme");
     if (!picker) return;
     picker.value = mode;

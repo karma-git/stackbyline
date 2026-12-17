@@ -24,6 +24,7 @@ import { Articles } from "./ui";
 import { Byline, Button, Empty, Follow, Pending, Reactions, Tags } from "./ui";
 import { Avatar } from "./art";
 import { AvatarEditor } from "./avatar-editor";
+import { Speech } from "./speech";
 
 export function Profile() {
   const { id } = useParams();
@@ -166,7 +167,7 @@ export function Profile() {
 export function ArticlePage() {
   const { slug } = useParams();
   const { data: a, error } = useData<Article>("articles/" + slug);
-  const { user, translation } = useSession();
+  const { user, translation, speech } = useSession();
   const [body, setBody] = useState("");
   const nav = useNavigate();
   const { hash, search } = useLocation();
@@ -268,6 +269,14 @@ export function ArticlePage() {
           {text.description}
         </p>
         <Tags tags={a.tags} />
+        {speech && a.status === "published" && (
+          <Speech
+            key={a.slug}
+            article={a}
+            author={owner && user.role !== "member"}
+            preferred={english ? "en" : "ru"}
+          />
+        )}
         {toc.length > 1 && (
           <details>
             <summary>On this page</summary>
