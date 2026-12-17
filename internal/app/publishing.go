@@ -46,13 +46,28 @@ func (s *server) save(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	v, err := s.persist(r.Context(), u.ID, r.PathValue("slug"), in)
+	c, _ := r.Context().Value(tokenKey{}).(credential)
+	v, err := s.writeArticle(r.Context(), u, r.PathValue("slug"), in, c.scope == "draft", r.Header.Get("Idempotency-Key"))
 	if err != nil {
 		return err
 	}
 	return reply(w, v)
 }
 func (s *server) persist(ctx context.Context, uid int64, slug string, in submission) (saved, error) {
+	return s.storeArticle(ctx, uid, slug, in, false, "")
+}
+
+func (s *server) writeArticle(ctx context.Context, u db.User, slug string, in submission, draftOnly bool, key string) (saved, error) {
+	if u.ID == 0 || u.Role == "member" || (draftOnly && in.Status != "draft") {
+		return saved{}, forbidden
+	}
+	if key != "" && (slug != "" || in.Status != "draft" || len(key) > 128 || strings.TrimSpace(key) == "") {
+		return saved{}, bad
+	}
+	return s.storeArticle(ctx, u.ID, slug, in, draftOnly, key)
+}
+
+func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in submission, draftOnly bool, key string) (saved, error) {
 	var out saved
 	if in.Status != "draft" && in.Status != "published" {
 		return out, bad
@@ -70,6 +85,30 @@ func (s *server) persist(ctx context.Context, uid int64, slug string, in submiss
 			if in.Version != 0 {
 				return conflict
 			}
+			if key != "" {
+				// INSERT waits for a concurrent creator to commit or roll back.
+				b, e := json.Marshal(in)
+				if e != nil {
+					return e
+				}
+				fingerprint := digest(string(b))
+				tag, e := tx.Exec(ctx, "INSERT INTO draft_requests(author_id,key_hash,fingerprint) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", uid, digest(key), fingerprint)
+				if e != nil {
+					return e
+				}
+				if tag.RowsAffected() == 0 {
+					var previous string
+					e = tx.QueryRow(ctx, `SELECT a.id,a.slug,d.fingerprint FROM draft_requests d JOIN articles a ON a.id=d.article_id WHERE d.author_id=$1 AND d.key_hash=$2`, uid, digest(key)).Scan(&out.ID, &out.Slug, &previous)
+					if e != nil {
+						return e
+					}
+					if previous != fingerprint {
+						return problem{409, "Idempotency key already used with different content"}
+					}
+					out.Version = 1
+					return nil
+				}
+			}
 			out.Slug = slugify(in.Title)
 			err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,body_md,body_html,status,published_at,slug)
     VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='published' THEN now() END,$8) RETURNING id,version`, append(args, out.Slug)...).Scan(&out.ID, &out.Version)
@@ -77,13 +116,18 @@ func (s *server) persist(ctx context.Context, uid int64, slug string, in submiss
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,
     published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=version+1
-    WHERE author_id=$1 AND slug=$8 AND version=$9 AND status<>'archived' RETURNING id,version`, append(args, slug, in.Version)...).Scan(&out.ID, &out.Version)
+    WHERE author_id=$1 AND slug=$8 AND version=$9 AND status<>'archived' AND (NOT $10::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
 		}
 		if err != nil {
 			return err
+		}
+		if key != "" {
+			if _, err = tx.Exec(ctx, "UPDATE draft_requests SET article_id=$3 WHERE author_id=$1 AND key_hash=$2", uid, digest(key), out.ID); err != nil {
+				return err
+			}
 		}
 		if _, err = tx.Exec(ctx, "DELETE FROM article_assets WHERE article_id=$1", out.ID); err != nil {
 			return err
@@ -126,12 +170,23 @@ func (s *server) importMD(w http.ResponseWriter, r *http.Request, u db.User) err
 	}
 	return reply(w, d)
 }
+
+type articleDocument struct {
+	document.Document
+	Slug    string `json:"slug"`
+	Version int    `json:"version"`
+	Status  string `json:"status"`
+}
+
+func (s *server) readArticle(ctx context.Context, uid int64, slug string) (articleDocument, error) {
+	d := articleDocument{Slug: slug}
+	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,body_md,version,status FROM articles
+ WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version, &d.Status)
+	return d, err
+}
 func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error {
-	var d document.Document
-	var version int
 	slug := r.PathValue("slug")
-	err := s.pool.QueryRow(r.Context(), `SELECT title,description,tags,body_md,version FROM articles
- WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, u.ID).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &version)
+	d, err := s.readArticle(r.Context(), u.ID, slug)
 	if err != nil {
 		return err
 	}
@@ -140,7 +195,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 		return err
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	w.Header().Set("X-Article-Version", strconv.Itoa(version))
+	w.Header().Set("X-Article-Version", strconv.Itoa(d.Version))
 	w.Header().Set("Content-Disposition", "attachment; filename="+slug+".md")
 	_, err = w.Write(b)
 	return err
@@ -155,7 +210,10 @@ const columns = `a.id,a.slug,a.title,a.description,a.tags,a.version,a.status,a.p
 
 // Serialize SQL projections without materializing the Markdown of every feed item.
 func (s *server) list(r *http.Request, query string, args ...any) ([]json.RawMessage, error) {
-	rows, err := s.pool.Query(r.Context(), "SELECT row_to_json(item) FROM ("+query+") item", args...)
+	return s.listContext(r.Context(), query, args...)
+}
+func (s *server) listContext(ctx context.Context, query string, args ...any) ([]json.RawMessage, error) {
+	rows, err := s.pool.Query(ctx, "SELECT row_to_json(item) FROM ("+query+") item", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -163,9 +221,25 @@ func (s *server) list(r *http.Request, query string, args ...any) ([]json.RawMes
 }
 func (s *server) feed(w http.ResponseWriter, r *http.Request, u db.User) error {
 	q := r.URL.Query()
+	data, err := s.searchArticles(r.Context(), u, articleFilter{Q: q.Get("q"), Tag: q.Get("tag"), Author: number(q.Get("author")), Offset: number(q.Get("offset")), View: q.Get("view")})
+	if err != nil {
+		return err
+	}
+	return reply(w, data)
+}
+
+type articleFilter struct {
+	Q      string `json:"q,omitempty"`
+	Tag    string `json:"tag,omitempty"`
+	View   string `json:"view,omitempty" jsonschema:"latest popular following saved or drafts (own only)"`
+	Author int64  `json:"author,omitempty"`
+	Offset int64  `json:"offset,omitempty"`
+}
+
+func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter) ([]json.RawMessage, error) {
 	filter := "a.status='published'"
 	order := "a.published_at DESC,a.id DESC"
-	switch q.Get("view") {
+	switch f.View {
 	case "drafts":
 		filter = "a.status='draft' AND a.author_id=$1"
 		order = "a.updated_at DESC,a.id DESC"
@@ -177,21 +251,17 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request, u db.User) error {
 	case "popular":
 		order = "votes DESC,comments DESC," + order
 	}
-	args := []any{u.ID, q.Get("tag"), number(q.Get("author")), strings.TrimSpace(q.Get("q")), max(0, min(number(q.Get("offset")), 100000))}
-	if len(q.Get("q")) > 256 {
-		return bad
+	args := []any{u.ID, f.Tag, f.Author, strings.TrimSpace(f.Q), max(0, min(f.Offset, 100000))}
+	if len(f.Q) > 256 {
+		return nil, bad
 	}
-	if q.Get("q") != "" {
+	if f.Q != "" {
 		order = "ts_rank(a.search,websearch_to_tsquery('simple',$4)) DESC," + order
 	}
-	data, err := s.list(r, `SELECT `+columns+` FROM articles a JOIN users u ON a.author_id=u.id WHERE `+filter+`
+	return s.listContext(ctx, `SELECT `+columns+` FROM articles a JOIN users u ON a.author_id=u.id WHERE `+filter+`
  AND ($2::text='' OR a.tags @> ARRAY[$2]) AND ($3::bigint=0 OR a.author_id=$3)
  AND ($4::text='' OR a.search @@ websearch_to_tsquery('simple',$4))
  ORDER BY `+order+` LIMIT 20 OFFSET $5`, args...)
-	if err != nil {
-		return err
-	}
-	return reply(w, data)
 }
 func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) error {
 	var data json.RawMessage

@@ -32,6 +32,7 @@ services:
       ADMIN_SUBJECT: ${ADMIN_SUBJECT:-}
       DEFAULT_ROLE: ${DEFAULT_ROLE:-}
       ENABLE_RANKING: ${ENABLE_RANKING:-false}
+      ENABLE_MCP: ${ENABLE_MCP:-false}
       PUBLIC_READ: ${PUBLIC_READ:-false}
     volumes:
       - media:/data

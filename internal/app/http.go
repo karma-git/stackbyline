@@ -25,13 +25,13 @@ import (
 
 type Config struct {
 	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
-	Demo, Ranking, Public                                                           bool
+	Demo, Ranking, Public, MCP                                                      bool
 }
 
 func ConfigFromEnv() (Config, error) {
 	get := os.Getenv
 	c := Config{
-		Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
+		MCP: get("ENABLE_MCP") == "true", Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
 		Media: get("MEDIA_DIR"), Issuer: get("OIDC_ISSUER"),
 		ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"),
 		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
@@ -172,6 +172,12 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		return nil, err
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /mcp", http.NotFound)
+	if c.MCP {
+		mux.Handle("POST /mcp", s.mcpHandler())
+	} else {
+		mux.HandleFunc("POST /mcp", http.NotFound)
+	}
 	if c.Demo {
 		if err := s.seed(ctx); err != nil {
 			return nil, err

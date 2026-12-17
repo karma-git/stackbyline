@@ -1,29 +1,46 @@
 package app
 
 import (
+	"context"
 	"github.com/karma-git/engineering-community/internal/store/db"
 	"net/http"
 	"strings"
 )
 
-func (s *server) tokenUser(r *http.Request) (db.User, error) {
+type credential struct {
+	user  db.User
+	scope string
+}
+type tokenKey struct{}
+
+func (s *server) authenticate(r *http.Request) (credential, error) {
 	var u db.User
 	var scope string
 	value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(value) != 64 {
-		return u, forbidden
+		return credential{}, forbidden
 	}
 	err := s.pool.QueryRow(r.Context(), `SELECT u.id,u.name,u.bio,u.role,t.scope FROM api_tokens t JOIN users u ON u.id=t.user_id
  WHERE t.hash=$1 AND t.expires_at>now()`, digest(value)).Scan(&u.ID, &u.Name, &u.Bio, &u.Role, &scope)
 	if err != nil {
-		return u, forbidden
+		return credential{}, forbidden
 	}
+	return credential{u, scope}, nil
+}
+
+func (s *server) tokenUser(r *http.Request) (db.User, error) {
+	c, err := s.authenticate(r)
+	if err != nil {
+		return db.User{}, err
+	}
+	*r = *r.WithContext(context.WithValue(r.Context(), tokenKey{}, c))
+	u := c.user
 	// Only these article endpoints support token access. Management always requires a session.
 	switch r.Pattern {
-	case "GET /api/articles/{slug}", "GET /api/articles/{slug}/export":
+	case "GET /api/articles", "GET /api/articles/{slug}", "GET /api/articles/{slug}/export":
 		return u, nil
 	case "POST /api/articles", "PUT /api/articles/{slug}":
-		if scope == "publish" {
+		if c.scope == "publish" || c.scope == "draft" {
 			return u, nil
 		}
 	}
@@ -36,10 +53,10 @@ func (s *server) tokens(w http.ResponseWriter, r *http.Request, u db.User) error
 		return ok(w, err)
 	case "POST":
 		var in struct{ Scope string }
-		if decode(r, &in) != nil || (in.Scope != "read" && in.Scope != "publish") {
+		if decode(r, &in) != nil || (in.Scope != "read" && in.Scope != "draft" && in.Scope != "publish") {
 			return bad
 		}
-		if in.Scope == "publish" && u.Role == "member" {
+		if in.Scope != "read" && u.Role == "member" {
 			return forbidden
 		}
 		secret := token()
