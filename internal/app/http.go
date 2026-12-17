@@ -19,12 +19,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 
+	"github.com/karma-git/engineering-community/internal/speech"
 	"github.com/karma-git/engineering-community/internal/store/db"
 	"github.com/karma-git/engineering-community/internal/translation"
 	"github.com/karma-git/engineering-community/web"
 )
 
 type Config struct {
+	Speech                                                                          speech.SpeechSynthesizer
+	Voices                                                                          map[string]string
 	Translator                                                                      translation.Translator
 	NATS, Process                                                                   string
 	Brand                                                                           BrandConfig
@@ -54,7 +57,21 @@ func ConfigFromEnv() (Config, error) {
 		}
 		c.Translator = tr
 	}
-	if c.Translator != nil {
+	if get("ENABLE_SPEECH") == "true" {
+		if get("SPEECH_PROVIDER") != "elevenlabs" {
+			return c, errors.New("set SPEECH_PROVIDER to elevenlabs")
+		}
+		c.Voices = map[string]string{"ru": get("SPEECH_VOICE_RU"), "en": get("SPEECH_VOICE_EN")}
+		if !speech.ValidVoice(c.Voices["ru"]) || !speech.ValidVoice(c.Voices["en"]) {
+			return c, errors.New("set valid SPEECH_VOICE_RU and SPEECH_VOICE_EN")
+		}
+		provider, e := speech.NewElevenLabs(get("ELEVENLABS_API_KEY"))
+		if e != nil {
+			return c, e
+		}
+		c.Speech = provider
+	}
+	if c.Translator != nil || c.Speech != nil {
 		c.NATS = get("NATS_URL")
 		if c.NATS == "" {
 			return c, errors.New("configure NATS_URL for jobs")
@@ -235,7 +252,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 				return err
 			}
 		}
-		return reply(w, object{"user": user, "brand": s.brand, "translation": s.Translator != nil, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
+		return reply(w, object{"user": user, "brand": s.brand, "translation": s.Translator != nil, "speech": s.Speech != nil, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
 		"POST /api/logout": s.logout, "PUT /api/me": s.editProfile,
@@ -251,6 +268,9 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		"POST /api/articles/{id}/comments": s.comment,
 		"DELETE /api/comments/{id}":        s.removeComment, "POST /api/articles/{id}/archive": s.archive,
 		"GET /api/audit":                                s.audit,
+		"GET /api/articles/{slug}/speech":               s.listTracks,
+		"POST /api/articles/{slug}/speech":              s.queueSpeech,
+		"GET /audio/{asset}":                            s.audio,
 		"GET /api/jobs/metrics":                         s.jobMetrics,
 		"GET /api/translations":                         s.reviews,
 		"GET /api/articles/{slug}/translation":          s.review,
@@ -258,7 +278,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		"POST /api/articles/{slug}/translation/approve": s.changeTranslation(true),
 		"GET /api/tokens":                               s.tokens, "POST /api/tokens": s.tokens, "DELETE /api/tokens/{id}": s.tokens,
 	} {
-		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && pattern == "GET /media/{asset}")))
+		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && (pattern == "GET /media/{asset}" || pattern == "GET /audio/{asset}"))))
 	}
 	mux.HandleFunc("GET /api/", http.NotFound)
 	files := web.Files()

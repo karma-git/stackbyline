@@ -45,6 +45,15 @@ test("publish RU with CLI, review English and share a discussion", async ({
     );
     await page.goto(saved.url);
     await expect(page.locator(".reader h1")).toHaveText(title);
+    if (process.env.RELAY_SPEECH_PILOT === "true") {
+      await page
+        .getByRole("button", { name: "Generate Russian audio" })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "Generate English audio" }),
+      ).toHaveCount(0);
+      await expect(page.locator("audio")).toHaveCount(1, { timeout: 10000 });
+    }
     await page.goto(saved.translation_url);
     await expect(page.getByRole("heading", { name: translated })).toBeVisible({
       timeout: 17000,
@@ -56,6 +65,28 @@ test("publish RU with CLI, review English and share a discussion", async ({
     await page.getByRole("button", { name: "Publish English" }).click();
     await expect(page.locator(".reader h1")).toHaveText(translated);
     await expect(page.locator(".reader code")).toHaveText("echo hi");
+    if (process.env.RELAY_SPEECH_PILOT === "true") {
+      await page
+        .getByRole("button", { name: "Generate English audio" })
+        .click();
+      const menu = page.getByRole("combobox", { name: "Audio language" });
+      await expect(menu).toBeVisible({ timeout: 10000 });
+      for (const lang of ["en", "ru"]) {
+        await menu.selectOption(lang);
+        const audio = page.locator("audio");
+        await expect(audio).toHaveCount(1);
+        await expect(audio).toHaveAttribute(
+          "aria-label",
+          lang === "ru" ? "Listen in Русский" : "Listen in English",
+        );
+        await audio.evaluate(async (el) => {
+          await el.play();
+        });
+        await expect
+          .poll(() => audio.evaluate((el) => el.currentTime))
+          .toBeGreaterThan(0);
+      }
+    }
     await page
       .getByRole("textbox", { name: "Comment" })
       .fill("Shared across languages");

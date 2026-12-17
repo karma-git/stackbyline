@@ -12,6 +12,7 @@ export type Session = {
   demo: boolean;
   ranking: boolean;
   translation: boolean;
+  speech: boolean;
   public: boolean;
 };
 export type Person = User & {
