@@ -162,7 +162,17 @@ export function Byline({ item: a }: { item: Article }) {
     </div>
   );
 }
-export function Reactions({ item: a }: { item: Article }) {
+function articlePath(slug: string, english?: boolean) {
+  return "/article/" + slug + (english ? "?lang=en" : "");
+}
+
+export function Reactions({
+  item: a,
+  english = a.en_match,
+}: {
+  item: Article;
+  english?: boolean;
+}) {
   const { user } = useSession();
   const change = (name: string, active: boolean) =>
     mutate("articles/" + a.id + "/" + name, { active }).catch(handleError);
@@ -182,7 +192,7 @@ export function Reactions({ item: a }: { item: Article }) {
         {a.votes}
       </button>
       <Link
-        to={"/article/" + a.slug + "#discussion"}
+        to={articlePath(a.slug, english) + "#discussion"}
         aria-label={a.comments + " comments"}
       >
         <MessageSquare />
@@ -202,7 +212,7 @@ export function Reactions({ item: a }: { item: Article }) {
 }
 export function Card({ item: a }: { item: Article }) {
   const draft = a.status === "draft",
-    path = (draft ? "/edit/" : "/article/") + a.slug;
+    path = draft ? "/edit/" + a.slug : articlePath(a.slug, a.en_match);
   return (
     <article className="card feed-card">
       <div className="entry">

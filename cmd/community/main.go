@@ -20,7 +20,8 @@ import (
 
 const usage = `community add [--publish | --export] [--title TITLE] [--description TEXT] [--tags go,db] [FILE.md | - | --body TEXT]
 community preview FILE.md > preview.html
-community pull SLUG > FILE.md
+community pull [--edit] SLUG > FILE.md
+community revision -slug SLUG -version N FILE.md
 community draft [-slug SLUG -version N] FILE.md
 community publish [-slug SLUG -version N] FILE.md
 
@@ -45,14 +46,18 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return err
 	case "add":
 		return add(args[1:], in, out)
-	case "pull", "preview", "draft", "publish":
+	case "pull", "preview", "draft", "publish", "revision":
 	default:
 		return errors.New(usage)
 	}
 	flags := flag.NewFlagSet("community "+args[0], flag.ContinueOnError)
 	var slug string
 	var version int
-	if args[0] == "draft" || args[0] == "publish" {
+	var editing bool
+	if args[0] == "pull" {
+		flags.BoolVar(&editing, "edit", false, "pull latest private working copy as the author")
+	}
+	if args[0] == "draft" || args[0] == "publish" || args[0] == "revision" {
 		flags.StringVar(&slug, "slug", "", "article slug to update")
 		flags.IntVar(&version, "version", 0, "expected article version")
 	}
@@ -64,9 +69,9 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return errors.New(usage)
 	}
 	if args[0] == "pull" {
-		return request(out, "GET", flags.Arg(0), nil)
+		return request(out, "GET", flags.Arg(0), nil, editing)
 	}
-	if flags.NFlag() > 0 && (slug == "" || version <= 0) {
+	if (flags.NFlag() > 0 || args[0] == "revision") && (slug == "" || version <= 0) {
 		return errors.New("updates require both -slug and a positive -version")
 	}
 	d, err := readDocument(flags.Arg(0), in)
@@ -81,17 +86,18 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		_, err = fmt.Fprintf(out, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{max-width:740px;margin:40px auto;font:18px/1.65 system-ui;padding:20px}pre{background:#eee;overflow:auto;padding:16px}</style><h1>%s</h1><p>%s</p>%s`, html.EscapeString(d.Title), html.EscapeString(d.Description), body)
 		return err
 	}
-	return save(out, d, slug, version, args[0] == "publish")
-}
-
-func save(out io.Writer, d document.Document, slug string, version int, publish bool) error {
-	if err := d.Normalize(publish); err != nil {
-		return err
-	}
-	status, method := "draft", "POST"
-	if publish {
+	status := args[0]
+	if status == "publish" {
 		status = "published"
 	}
+	return save(out, d, slug, version, status)
+}
+
+func save(out io.Writer, d document.Document, slug string, version int, status string) error {
+	if err := d.Normalize(status == "published"); err != nil {
+		return err
+	}
+	method := "POST"
 	if slug != "" {
 		method = "PUT"
 	}
@@ -104,10 +110,10 @@ func save(out io.Writer, d document.Document, slug string, version int, publish 
 	if err != nil {
 		return err
 	}
-	return request(out, method, slug, b)
+	return request(out, method, slug, b, false)
 }
 
-func request(out io.Writer, method, slug string, b []byte) error {
+func request(out io.Writer, method, slug string, b []byte, editing bool) error {
 	origin, token := strings.TrimSuffix(os.Getenv("COMMUNITY_URL"), "/"), os.Getenv("COMMUNITY_TOKEN")
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || token == "" ||
@@ -123,6 +129,9 @@ func request(out io.Writer, method, slug string, b []byte) error {
 	}
 	if method == "GET" {
 		path += "/export"
+		if editing {
+			path += "?edit=1"
+		}
 	}
 	req, err := http.NewRequest(method, origin+path, bytes.NewReader(b))
 	if err != nil {
@@ -147,7 +156,7 @@ func request(out io.Writer, method, slug string, b []byte) error {
 	if version := res.Header.Get("X-Article-Version"); version != "" {
 		fmt.Fprintln(os.Stderr, "Version", version)
 	}
-	// A save response contains only an ID, a slug and a version.
+	// Save receipts include optional links back to the web editor.
 	if method != http.MethodGet {
 		_, err = io.Copy(out, io.LimitReader(res.Body, 4096))
 		return err

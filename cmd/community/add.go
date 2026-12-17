@@ -126,24 +126,28 @@ Each remote call creates a new article. Use community publish -slug SLUG -versio
 
 func createArticle(out io.Writer, d document.Document, publish bool) error {
 	var result bytes.Buffer
-	if err := save(&result, d, "", 0, publish); err != nil {
+	status := "draft"
+	if publish {
+		status = "published"
+	}
+	if err := save(&result, d, "", 0, status); err != nil {
 		return err
 	}
 	var saved struct {
-		ID      int64  `json:"id"`
-		Slug    string `json:"slug"`
-		Version int    `json:"version"`
-		Status  string `json:"status"`
-		URL     string `json:"url"`
+		TranslationURL string `json:"translation_url,omitempty"`
+		ID             int64  `json:"id"`
+		Slug           string `json:"slug"`
+		Version        int    `json:"version"`
+		Status         string `json:"status"`
+		URL            string `json:"url"`
 	}
 	if err := json.Unmarshal(result.Bytes(), &saved); err != nil || saved.ID <= 0 || saved.Slug == "" || saved.Version < 1 {
 		return errors.New("unexpected response from Relay. Check COMMUNITY_URL and your articles before retrying")
 	}
 	path := "/edit/"
-	saved.Status = "draft"
+	saved.Status = status
 	if publish {
 		path = "/article/"
-		saved.Status = "published"
 	}
 	saved.URL = strings.TrimSuffix(os.Getenv("COMMUNITY_URL"), "/") + path + url.PathEscape(saved.Slug)
 	return json.NewEncoder(out).Encode(saved)

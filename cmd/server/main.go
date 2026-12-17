@@ -34,6 +34,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if cfg.Process == "worker" {
+		app.RunJobs(ctx, cfg, pool)
+		return
+	}
+	if cfg.NATS != "" && cfg.Process != "web" {
+		done := make(chan struct{})
+		go func() { defer close(done); app.RunJobs(ctx, cfg, pool) }()
+		defer func() { cancel(); <-done }()
+	}
 	srv := &http.Server{Addr: cfg.Addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { log.Printf("serving on %s (demo=%t)", cfg.Addr, cfg.Demo); done <- srv.ListenAndServe() }()

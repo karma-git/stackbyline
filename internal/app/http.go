@@ -20,10 +20,13 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/engineering-community/internal/translation"
 	"github.com/karma-git/engineering-community/web"
 )
 
 type Config struct {
+	Translator                                                                      translation.Translator
+	NATS, Process                                                                   string
 	Brand                                                                           BrandConfig
 	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
 	Demo, Ranking, Public, MCP                                                      bool
@@ -39,6 +42,25 @@ func ConfigFromEnv() (Config, error) {
 		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
 		Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
 		Ranking: get("ENABLE_RANKING") == "true", DefaultRole: get("DEFAULT_ROLE"),
+	}
+	c.Process = get("RELAY_PROCESS")
+	if c.Process != "" && c.Process != "all" && c.Process != "worker" && c.Process != "web" {
+		return c, errors.New("RELAY_PROCESS must be all, web or worker")
+	}
+	if get("ENABLE_TRANSLATION") == "true" {
+		tr, e := translation.New(get("TRANSLATION_URL"), get("TRANSLATION_MODEL"), get("TRANSLATION_API_KEY"))
+		if e != nil {
+			return c, e
+		}
+		c.Translator = tr
+	}
+	if c.Translator != nil {
+		c.NATS = get("NATS_URL")
+		if c.NATS == "" {
+			return c, errors.New("configure NATS_URL for jobs")
+		}
+	} else if c.Process == "worker" {
+		return c, errors.New("no providers configured for worker")
 	}
 	if c.Addr == "" {
 		c.Addr = ":3000"
@@ -213,7 +235,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 				return err
 			}
 		}
-		return reply(w, object{"user": user, "brand": s.brand, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
+		return reply(w, object{"user": user, "brand": s.brand, "translation": s.Translator != nil, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
 		"POST /api/logout": s.logout, "PUT /api/me": s.editProfile,
@@ -228,8 +250,13 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		"PUT /api/articles/{id}/vote": s.react, "PUT /api/articles/{id}/bookmark": s.react,
 		"POST /api/articles/{id}/comments": s.comment,
 		"DELETE /api/comments/{id}":        s.removeComment, "POST /api/articles/{id}/archive": s.archive,
-		"GET /api/audit":  s.audit,
-		"GET /api/tokens": s.tokens, "POST /api/tokens": s.tokens, "DELETE /api/tokens/{id}": s.tokens,
+		"GET /api/audit":                                s.audit,
+		"GET /api/jobs/metrics":                         s.jobMetrics,
+		"GET /api/translations":                         s.reviews,
+		"GET /api/articles/{slug}/translation":          s.review,
+		"POST /api/articles/{slug}/translation":         s.changeTranslation(false),
+		"POST /api/articles/{slug}/translation/approve": s.changeTranslation(true),
+		"GET /api/tokens":                               s.tokens, "POST /api/tokens": s.tokens, "DELETE /api/tokens/{id}": s.tokens,
 	} {
 		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && pattern == "GET /media/{asset}")))
 	}

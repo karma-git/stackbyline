@@ -650,10 +650,36 @@ nav .browse {
   margin: 24px 0 16px;
 }
 .article-actions {
+  flex-wrap: wrap;
   gap: 19px;
   margin-bottom: 22px;
   font-size: 14px;
   color: var(--muted);
+}
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+.languages a {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+.languages a[aria-current] {
+  background: var(--pale);
+  color: var(--accent);
+}
+.review-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.review-grid > section {
+  padding: clamp(16px, 3vw, 28px);
 }
 .reader h1 {
   font-size: 35px;
@@ -1067,6 +1093,7 @@ textarea.field {
   .profile {
     padding: 20px;
   }
+  .review-grid,
   .panes.split {
     grid-template-columns: minmax(0, 1fr);
   }

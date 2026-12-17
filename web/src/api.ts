@@ -11,6 +11,7 @@ export type Session = {
   user: User;
   demo: boolean;
   ranking: boolean;
+  translation: boolean;
   public: boolean;
 };
 export type Person = User & {
@@ -32,7 +33,10 @@ export type Doc = {
   tags: string[];
   body: string;
 };
+export type ArticleText = Pick<Doc, "title" | "description"> & { html: string };
 export type Article = Doc & {
+  english?: ArticleText & { version: number; stale: boolean };
+  en_match?: boolean;
   avatar?: string | null;
   id: number;
   slug: string;
@@ -94,17 +98,21 @@ export async function mutate(path: string, body?: unknown, method = "PUT") {
   await api(path, method, body);
   refresh();
 }
-export function useData<T>(path: string) {
+export function useData<T>(path: string, poll?: (value: T) => boolean) {
   const [state, set] = useState<{ path: string; data?: T; error?: string }>({
     path,
   });
   useEffect(() => {
     let request = 0;
+    let timer: number | undefined;
     function load() {
+      clearTimeout(timer);
       const current = ++request;
       api<T>(path)
         .then((data) => {
-          if (request === current) set({ path, data });
+          if (request !== current) return;
+          set({ path, data });
+          if (poll?.(data)) timer = window.setTimeout(load, 3000);
         })
         .catch((e) => {
           if (request === current) set({ path, error: e.message });
@@ -114,9 +122,10 @@ export function useData<T>(path: string) {
     window.addEventListener("refresh", load);
     return () => {
       request++;
+      clearTimeout(timer);
       window.removeEventListener("refresh", load);
     };
-  }, [path]);
+  }, [path, poll]);
   return state.path === path
     ? state
     : { path, data: undefined, error: undefined };

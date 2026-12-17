@@ -26,6 +26,7 @@ paths:
                     type: boolean
                   public:
                     type: boolean
+                  translation: {type: boolean}
                   brand:
                     type: object
                     properties:
@@ -307,6 +308,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/translations:
+    get:
+      summary: List own current translation jobs awaiting review, completion or retry
+      responses:
+        '200': {description: 'Array of slug, title, version and state'}
+  /api/jobs/metrics:
+    get:
+      summary: Age in seconds of the oldest queued job, admin only
+      responses:
+        '200': {description: oldest_pending_seconds}
+  /api/articles/{slug}/translation:
+    parameters:
+    - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Author preview with version, state, source, english and error
+      responses:
+        '200': {description: Latest saved source and matching draft if ready}
+    post:
+      summary: Enqueue or retry RU to EN translation as the author
+      requestBody:
+        $ref: '#/components/requestBodies/Revision'
+      responses:
+        '200': {description: Job already exists or was queued}
+        '409': {description: Stale version}
+  /api/articles/{slug}/translation/approve:
+    parameters:
+    - {name: slug, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Publish the reviewed source and English translation as the author
+      requestBody:
+        $ref: '#/components/requestBodies/Revision'
+      responses:
+        '200': {description: Published}
+        '409': {description: Stale or missing translation}
   /api/articles/{slug}:
     get:
       summary: Read a published article or own draft
@@ -319,6 +354,10 @@ paths:
         required: true
         schema:
           type: string
+      - name: edit
+        in: query
+        description: Author only. Return the latest saved fields for editing, including a pending revision.
+        schema: {type: integer, enum: [1]}
       responses:
         '200':
           description: Success
@@ -384,6 +423,9 @@ paths:
         required: true
         schema:
           type: string
+      - name: lang
+        in: query
+        schema: {type: string, enum: [ru,en]}
       responses:
         '200':
           description: Success
@@ -1013,6 +1055,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 components:
+  requestBodies:
+    Revision:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version]
+            properties:
+              version: {type: integer, minimum: 1}
   securitySchemes:
     session:
       type: apiKey
@@ -1116,6 +1168,7 @@ components:
           enum:
           - published
           - draft
+          - revision
         version:
           type: integer
           format: int64
@@ -1125,6 +1178,7 @@ components:
     Summary:
       type: object
       properties:
+        en_match: {type: boolean}
         title:
           type: string
           maxLength: 180
@@ -1179,6 +1233,15 @@ components:
     Article:
       type: object
       properties:
+        english:
+          type: object
+          nullable: true
+          properties:
+            version: {type: integer}
+            stale: {type: boolean}
+            title: {type: string}
+            description: {type: string}
+            html: {type: string}
         title:
           type: string
           maxLength: 180
@@ -1258,6 +1321,7 @@ components:
     Saved:
       type: object
       properties:
+        translation_url: {type: string, format: uri}
         id:
           type: integer
           format: int64

@@ -64,6 +64,7 @@ bin/community add --title "Заметки о релизе" --tags go,infra notes
 - [Формат статей и CLI](docs/authoring.md)
 - [OpenAPI](docs/openapi.yaml)
 - [Локальный MCP, права и контракт инструментов](docs/mcp.md)
+- [Перевод статей, проверка и фоновые задания](docs/jobs.md)
 - [Тесты и ограничения пилота](docs/verification.md)
 
 ## Разработка

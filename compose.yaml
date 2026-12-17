@@ -1,4 +1,11 @@
 services:
+  nats:
+    image: nats:2-alpine
+    profiles: [jobs]
+    command: ["-js", "-sd", "/data"]
+    restart: unless-stopped
+    volumes:
+      - jetstream:/data
   postgres:
     image: postgres:18
     restart: unless-stopped
@@ -32,6 +39,11 @@ services:
       ADMIN_SUBJECT: ${ADMIN_SUBJECT:-}
       DEFAULT_ROLE: ${DEFAULT_ROLE:-}
       ENABLE_RANKING: ${ENABLE_RANKING:-false}
+      ENABLE_TRANSLATION: ${ENABLE_TRANSLATION:-false}
+      TRANSLATION_URL: ${TRANSLATION_URL:-}
+      TRANSLATION_MODEL: ${TRANSLATION_MODEL:-}
+      TRANSLATION_API_KEY: ${TRANSLATION_API_KEY:-}
+      NATS_URL: ${NATS_URL:-nats://nats:4222}
       BRAND_NAME: ${BRAND_NAME:-}
       BRAND_ACCENT: ${BRAND_ACCENT:-}
       BRAND_LOGO: ${BRAND_LOGO:-}
@@ -46,4 +58,5 @@ services:
     cap_drop: [ALL]
 volumes:
   pgdata:
+  jetstream:
   media:
