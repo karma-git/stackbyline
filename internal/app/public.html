@@ -11,7 +11,7 @@
 <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="{{.Brand.Name}}">
 <style>
 body{font:17px/1.7 system-ui,sans-serif;background:var(--bg);color:var(--ink);max-width:760px;margin:0 auto;padding:24px;overflow-wrap:anywhere}
-nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:44px;font-weight:600}nav a:first-child{margin-right:auto;font-size:26px;font-weight:800;letter-spacing:-.05em}
+nav{display:flex;align-items:center;gap:clamp(10px,3vw,22px);flex-wrap:wrap;margin-bottom:44px;font-weight:600}nav a:first-child{margin-right:auto;font-size:26px;font-weight:800;letter-spacing:-.05em}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}h1,h2{line-height:1.2;letter-spacing:-.035em}
 article,input{background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:16px;padding:clamp(16px,4vw,36px);margin-bottom:20px}
 h2 a{color:inherit}article>*:first-child{margin-top:0}small{color:var(--muted)}
@@ -19,7 +19,7 @@ input{width:100%;padding:14px;font:inherit;box-sizing:border-box}
 pre{padding:18px;border-radius:10px;overflow:auto}img{max-width:100%}table{display:block;overflow:auto}td,th{padding:7px;border:1px solid var(--line)}
 </style></head>
 <body><nav><a href="/">{{if .Brand.Logo}}<img alt="" width="32" height="32" style="object-fit:contain;vertical-align:middle" src="{{.Brand.Logo}}">{{else}}❯{{end}} {{.Brand.Name}}</a>
-<select id="public-theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select><a href="/feed.xml">RSS</a><a href="/auth/login">Sign in</a></nav>
+<select id="public-theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select><a href="/feed.xml">RSS</a>{{if .Privacy}}<a href="/privacy">Privacy</a>{{end}}<a href="/auth/login">Sign in</a></nav>
 <main>{{with .Article}}
 <article>{{if .English}}<div><a href="{{.OriginalURL}}" lang="ru">Русский</a> · <a href="{{.OriginalURL}}?lang=en">English</a>{{if .Stale}} <small>English translation of a previous revision</small>{{end}}</div>{{end}}
 <h1>{{.Title}}</h1><small>{{.Author}} · {{.Published.Format "2 Jan 2006"}}</small>

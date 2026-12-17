@@ -121,7 +121,7 @@ func (s *server) publicView(index []byte) endpoint {
 		if err != nil {
 			return err
 		}
-		model := object{"Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
+		model := object{"Privacy": s.PrivacyFile != "", "Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
 		if r.PathValue("slug") != "" {
 			if len(items) == 0 {
 				return missing
