@@ -59,14 +59,20 @@ import {
 } from "./ui";
 import { ArticlePage, Profile, Audit } from "./pages";
 import { Tokens } from "./tokens";
+import { ThemePicker } from "./theme";
 import "./styles.css";
 const Editor = lazy(() => import("./editor"));
 
 function Brand() {
+  const { brand } = useSession();
   return (
-    <Link to="/" className="brand">
-      <Mark />
-      Relay
+    <Link to="/" className="brand" title={brand.name}>
+      {brand.logo ? (
+        <img src={brand.logo} alt="" width="32" height="32" />
+      ) : (
+        <Mark />
+      )}
+      <span>{brand.name}</span>
     </Link>
   );
 }
@@ -83,7 +89,10 @@ function SignIn({ isDemo }: { isDemo: boolean }) {
   return (
     <main className="signin">
       <div className="card">
-        <Brand />
+        <div className="flex items-center justify-between gap-3">
+          <Brand />
+          <ThemePicker />
+        </div>
         <h1>{isDemo ? "Explore the demo" : "Welcome back"}</h1>
         <p>
           {isDemo
@@ -217,7 +226,7 @@ function Nav({ topics }: { topics: Topic[] }) {
   );
 }
 function Header({ topics }: { topics: Topic[] }) {
-  const { user } = useSession();
+  const { user, brand } = useSession();
   const [open, setOpen] = useState(false);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
@@ -249,7 +258,7 @@ function Header({ topics }: { topics: Topic[] }) {
             <Dialog.Portal>
               <Dialog.Overlay className="scrim" />
               <Dialog.Content className="drawer" aria-describedby={undefined}>
-                <Dialog.Title>Relay</Dialog.Title>
+                <Dialog.Title>{brand.name}</Dialog.Title>
                 <Dialog.Close aria-label="Close navigation">
                   <X />
                 </Dialog.Close>
@@ -284,6 +293,7 @@ function Header({ topics }: { topics: Topic[] }) {
               <span>Write</span>
             </Link>
           )}
+          <ThemePicker />
           <Account />
         </div>
       </div>
@@ -470,7 +480,10 @@ function Workspace() {
       {editing ? (
         <main className="editor-wrap">
           <Suspense fallback={<Pending />}>
-            <Editor key={pathname} />
+            <Routes>
+              <Route path="/write" element={<Editor key={pathname} />} />
+              <Route path="/edit/:slug" element={<Editor key={pathname} />} />
+            </Routes>
           </Suspense>
         </main>
       ) : (
@@ -537,11 +550,9 @@ function App() {
       )}
       {!data ? (
         <Pending error={error} />
-      ) : !data.user.id ? (
-        <SignIn isDemo={data.demo} />
       ) : (
         <Current.Provider value={data}>
-          <Workspace />
+          {data.user.id ? <Workspace /> : <SignIn isDemo={data.demo} />}
         </Current.Provider>
       )}
     </>

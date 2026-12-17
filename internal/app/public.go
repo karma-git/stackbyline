@@ -110,7 +110,7 @@ func (s *server) publicView(index []byte) endpoint {
 		if err != nil {
 			return err
 		}
-		model := object{"Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
+		model := object{"Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
 		if r.PathValue("slug") != "" {
 			if len(items) == 0 {
 				return missing
@@ -154,7 +154,7 @@ func (s *server) rss(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	if err != nil {
 		return err
 	}
-	f := rssFeed{Version: "2.0", Channel: channel{Title: "Relay", Link: s.Origin, Description: "Engineering articles"}}
+	f := rssFeed{Version: "2.0", Channel: channel{Title: s.brand.Name, Link: s.Origin, Description: "Engineering articles"}}
 	for _, p := range items[:min(len(items), 20)] {
 		f.Channel.Items = append(f.Channel.Items, rssItem{p.Title, p.URL, p.Description, p.Published.UTC().Format(time.RFC1123Z)})
 	}

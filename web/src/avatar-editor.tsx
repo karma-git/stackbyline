@@ -213,12 +213,12 @@ function PhotoForm({ user, close }: { user: User; close: () => void }) {
           </Button>
         </div>
         <small id="photo-privacy" className="block">
-          Find sends a hash of your email to Gravatar. Relay saves only the
-          picture you choose.
+          Find sends a hash of your email to Gravatar. We save only the picture
+          you choose.
         </small>
       </form>
       {error && (
-        <p role="alert" className="text-sm mt-3 text-red-800">
+        <p role="alert" className="text-sm mt-3 text-error">
           {error}
         </p>
       )}

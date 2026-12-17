@@ -7,6 +7,7 @@ export type User = {
   role: "admin" | "member" | "author";
 };
 export type Session = {
+  brand: { name: string; logo?: string };
   user: User;
   demo: boolean;
   ranking: boolean;

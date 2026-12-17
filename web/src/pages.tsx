@@ -106,7 +106,7 @@ export function Profile() {
               maxLength={180}
             />
             {profileError && (
-              <div role="alert" className="text-sm text-red-700">
+              <div role="alert" className="text-sm text-error">
                 {profileError}
               </div>
             )}
