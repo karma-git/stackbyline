@@ -16,10 +16,14 @@ export function Tokens() {
     <>
       <h1>API tokens</h1>
       <section className="card p-6 mt-5">
-        <p>Use a token with the community CLI. Tokens expire after 30 days.</p>
+        <p>
+          Use a token with the community CLI or MCP. Tokens expire after 30
+          days.
+        </p>
         <p className="mt-3">
-          Read allows pulling articles you can access. Publish also allows
-          creating and updating your own drafts and articles.
+          Read allows pulling articles you can access. Draft adds writing
+          private drafts. Publish also allows creating and updating your own
+          drafts and articles.
         </p>
         <div className="my-5 flex flex-wrap gap-3">
           <select
@@ -29,6 +33,7 @@ export function Tokens() {
             onChange={(e) => setScope(e.target.value)}
           >
             <option value="read">Read</option>
+            {user.role !== "member" && <option value="draft">Draft</option>}
             {user.role !== "member" && <option value="publish">Publish</option>}
           </select>
           <Button onClick={() => create().catch(handleError)}>

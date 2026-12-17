@@ -212,6 +212,9 @@ paths:
   /api/articles:
     get:
       summary: Feed ordered by recency or relevance, 20 per page
+      security:
+      - session: []
+      - token: []
       parameters:
       - name: q
         in: query
@@ -264,10 +267,14 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       summary: Create, version zero
+      description: Draft tokens only write private drafts. Optional Idempotency-Key on draft creation (up to 128 bytes per author).
       security:
       - session: []
       - token: []
       parameters:
+      - name: Idempotency-Key
+        in: header
+        schema: {type: string, maxLength: 128}
       - name: X-Community
         in: header
         required: true
@@ -947,6 +954,7 @@ paths:
                   type: string
                   enum:
                   - read
+                  - draft
                   - publish
       responses:
         '200':
