@@ -83,12 +83,17 @@ const accounts = [
   ["maya", "Maya Chen", "Author"],
   ["sam", "Sam Taylor", "Member"],
 ];
-async function demo(subject: string) {
+async function demo(subject: string, destination = "/") {
   await api("demo", "POST", { subject });
-  location.assign("/");
+  location.assign(destination);
 }
 function SignIn({ session }: { session: Session }) {
   const { demo: isDemo, privacy } = session;
+  const destination = /^\/(edit|translations)\/[a-z0-9-]+$/.test(
+    location.pathname,
+  )
+    ? location.pathname
+    : "/";
   return (
     <main className="signin">
       <div className="card">
@@ -109,7 +114,7 @@ function SignIn({ session }: { session: Session }) {
             <button
               className="login-row"
               key={sub}
-              onClick={() => demo(sub).catch(handleError)}
+              onClick={() => demo(sub, destination).catch(handleError)}
             >
               <Avatar id={[1, 2, 6][i]} />
               {name}
@@ -118,7 +123,14 @@ function SignIn({ session }: { session: Session }) {
             </button>
           ))
         ) : (
-          <a href="/auth/login" className="btn primary">
+          <a
+            href={
+              destination === "/"
+                ? "/auth/login"
+                : "/auth/login?return_to=" + encodeURIComponent(destination)
+            }
+            className="btn primary"
+          >
             {session.public ? "Sign in" : "Sign in with SSO"} <ArrowRight />
           </a>
         )}

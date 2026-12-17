@@ -44,12 +44,15 @@ func (s *server) save(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if u.Role == "member" {
 		return forbidden
 	}
-	var in submission
+	var in struct {
+		submission
+		RequireDraft bool `json:"require_draft"`
+	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	c, _ := r.Context().Value(tokenKey{}).(credential)
-	v, err := s.writeArticle(r.Context(), u, r.PathValue("slug"), in, c.scope == "draft", r.Header.Get("Idempotency-Key"))
+	v, err := s.writeArticle(r.Context(), u, r.PathValue("slug"), in.submission, c.scope == "draft" || in.RequireDraft, r.Header.Get("Idempotency-Key"))
 	if err != nil {
 		return err
 	}

@@ -23,7 +23,16 @@ type job struct {
 
 // Creating a job and making it visible to the dispatcher share the caller's transaction.
 func enqueue(ctx context.Context, tx pgx.Tx, j job) error {
-	_, err := tx.Exec(ctx, `WITH pending AS (
+	// Do not wait on a queued job locked by a slow model while holding the
+	// article lock. Only retries of a committed failure need a write.
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM editorial_jobs
+ WHERE article_id=$1 AND version=$2 AND kind=$3 AND lang=$4 AND profile=$5 AND state<>'failed')`,
+		j.Article, j.Version, j.Kind, j.Lang, j.Profile).Scan(&active)
+	if err != nil || active {
+		return err
+	}
+	_, err = tx.Exec(ctx, `WITH pending AS (
  INSERT INTO editorial_jobs(article_id,version,kind,lang,profile) VALUES ($1,$2,$3,$4,$5)
  ON CONFLICT(article_id,version,kind,lang,profile) DO UPDATE SET
  state='queued',attempts=0,error='',queued_at=now() WHERE editorial_jobs.state='failed'

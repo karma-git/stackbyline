@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/karma-git/engineering-community/internal/document"
 )
@@ -107,6 +108,28 @@ func TestTranslationLifecycle(t *testing.T) {
 	other.call(t, "POST", approve, v, 404)
 	owner.call(t, "POST", approve, v, 409)
 	id := nextJob(t, s)
+	// A second click while the worker is in a provider call must not wait on it.
+	locked, e := pool.Begin(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer locked.Rollback(ctx)
+	if _, e = locked.Exec(ctx, "SELECT id FROM editorial_jobs WHERE id=$1 FOR UPDATE", id); e != nil {
+		t.Fatal(e)
+	}
+	req := httptest.NewRequest("POST", review, strings.NewReader(`{"version":1}`))
+	req.Header.Set("X-Community", "1")
+	req.AddCookie(owner.cookie)
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	duplicate := httptest.NewRecorder()
+	h.ServeHTTP(duplicate, req.WithContext(short))
+	if duplicate.Code != 200 {
+		t.Fatal("enqueue blocked by running job", duplicate.Code)
+	}
+	if e = locked.Rollback(ctx); e != nil {
+		t.Fatal(e)
+	}
 	runTwice(t, s, id)
 	if tr.calls != 1 {
 		t.Fatal("duplicate provider call")
@@ -182,6 +205,7 @@ func TestTranslationLifecycle(t *testing.T) {
 	owner.call(t, "POST", review, v, 200)
 	runTwice(t, s, nextJob(t, s))
 	owner.call(t, "POST", approve, v, 200)
+	owner.call(t, "PUT", path, object{"status": "draft", "version": 4, "title": "Stale autosave", "body": "Outdated", "require_draft": true}, 409)
 	search(true)
 	other.call(t, "GET", "/api/jobs/metrics", nil, 200)
 	reader.call(t, "GET", "/api/jobs/metrics", nil, 403)

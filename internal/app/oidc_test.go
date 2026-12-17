@@ -81,7 +81,11 @@ func checkLogin(t *testing.T, public bool) {
 	browser.call(t, "POST", "/api/demo", nil, 405)
 	var article saved
 	for _, code := range []string{"wrong-nonce", "wrong-group", "wrong-aud", "expired", "good", "again"} {
-		login := browser.send("GET", "/auth/login", nil).Result()
+		targetPath := "/translations/test-123"
+		if code == "again" {
+			targetPath = "//other.invalid"
+		}
+		login := browser.send("GET", "/auth/login?return_to="+targetPath, nil).Result()
 		target, e := login.Location()
 		if e != nil {
 			t.Fatal(e)
@@ -97,7 +101,12 @@ func checkLogin(t *testing.T, public bool) {
 		browser.cookie = login.Cookies()[0]
 		browser.call(t, "GET", "/auth/callback?state=bad", nil, 403)
 		callback := "/auth/callback?state=" + query.Get("state") + "&code=" + code
-		response := browser.send("GET", callback, nil).Result()
+		req := httptest.NewRequest("GET", callback, nil)
+		req.AddCookie(browser.cookie)
+		req.AddCookie(login.Cookies()[1])
+		recorder := httptest.NewRecorder()
+		browser.h.ServeHTTP(recorder, req)
+		response := recorder.Result()
 		browser.call(t, "GET", callback, nil, 403)
 		if code != "good" && code != "again" {
 			if response.StatusCode != 403 {
@@ -107,6 +116,12 @@ func checkLogin(t *testing.T, public bool) {
 		}
 		if response.StatusCode != 303 {
 			t.Fatal(response.StatusCode)
+		}
+		if code == "again" {
+			targetPath = "/"
+		}
+		if response.Header.Get("Location") != targetPath {
+			t.Fatal("unexpected post-login destination", response.Header.Get("Location"))
 		}
 		session := response.Cookies()[1]
 		if !session.Secure || !session.HttpOnly || session.SameSite != http.SameSiteLaxMode {
