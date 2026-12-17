@@ -24,6 +24,7 @@ import {
   refresh,
 } from "./api";
 import { Button, Pending } from "./ui";
+import { useTheme } from "./theme";
 const extensions = [
   markdown(),
   EditorView.lineWrapping,
@@ -47,6 +48,7 @@ export default function Editor() {
   return slug ? <Existing slug={slug} /> : <Form />;
 }
 function Form({ initial }: { initial?: Article }) {
+  const theme = useTheme();
   const [doc, setDoc] = useState<Doc>({
     title: initial?.title || "",
     description: initial?.description || "",
@@ -314,6 +316,7 @@ function Form({ initial }: { initial?: Article }) {
       <div className={"panes " + mode}>
         <div className="source" hidden={mode === "preview"}>
           <CodeMirror
+            theme={theme}
             value={doc.body}
             placeholder="Write in Markdown…"
             onCreateEditor={(ed) => (view.current = ed)}

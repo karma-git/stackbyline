@@ -27,7 +27,7 @@ export function Tokens() {
         </p>
         <div className="my-5 flex flex-wrap gap-3">
           <select
-            className="rounded-lg border border-gray-300 p-2"
+            className="rounded-lg border border-[var(--line)] p-2"
             aria-label="Token scope"
             value={scope}
             onChange={(e) => setScope(e.target.value)}
@@ -41,7 +41,7 @@ export function Tokens() {
           </Button>
         </div>
         {value && (
-          <div className="p-4 mb-5 rounded-xl bg-orange-50">
+          <div className="p-4 mb-5 rounded-xl bg-[var(--pale)]">
             <b>Copy this token now. It is shown only once.</b>
             <input
               readOnly

@@ -24,6 +24,7 @@ import (
 )
 
 type Config struct {
+	Brand                                                                           BrandConfig
 	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
 	Demo, Ranking, Public, MCP                                                      bool
 }
@@ -31,7 +32,8 @@ type Config struct {
 func ConfigFromEnv() (Config, error) {
 	get := os.Getenv
 	c := Config{
-		MCP: get("ENABLE_MCP") == "true", Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
+		Brand: BrandConfig{Name: get("BRAND_NAME"), Logo: get("BRAND_LOGO"), Favicon: get("BRAND_FAVICON"), Accent: get("BRAND_ACCENT")},
+		MCP:   get("ENABLE_MCP") == "true", Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
 		Media: get("MEDIA_DIR"), Issuer: get("OIDC_ISSUER"),
 		ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"),
 		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
@@ -68,6 +70,7 @@ func ConfigFromEnv() (Config, error) {
 }
 
 type server struct {
+	brand publicBrand
 	Config
 	pool     *pgxpool.Pool
 	q        *db.Queries
@@ -172,6 +175,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		return nil, err
 	}
 	mux := http.NewServeMux()
+	s.brand = registerBrand(mux, c.Brand)
 	mux.HandleFunc("GET /mcp", http.NotFound)
 	if c.MCP {
 		mux.Handle("POST /mcp", s.mcpHandler())
@@ -209,7 +213,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 				return err
 			}
 		}
-		return reply(w, object{"user": user, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
+		return reply(w, object{"user": user, "brand": s.brand, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
 		"POST /api/logout": s.logout, "PUT /api/me": s.editProfile,
@@ -240,6 +244,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	if err != nil {
 		return nil, errors.New("missing React bundle, run npm --prefix web run build first")
 	}
+	index = s.brand.index(index)
 	if c.Public {
 		mux.HandleFunc("GET /{$}", s.handle(s.publicView(index), false))
 		mux.HandleFunc("GET /article/{slug}", s.handle(s.publicView(index), false))

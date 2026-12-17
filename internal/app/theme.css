@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --ink: #17202c;
+  --muted: #596575;
+  --line: #dce1e8;
+  --accent: #bd3711;
+  --on-accent: #ffffff;
+  --orange: #f45226;
+  --focus: #2164c4;
+  --pale: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --code-bg: #172231;
+  --code-fg: #e3eefa;
+  background: var(--bg);
+  color: var(--ink);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10151e;
+  --surface: #19212d;
+  --ink: #edf2fb;
+  --muted: #afbcd0;
+  --line: #374456;
+  --accent: #ffa282;
+  --orange: #ff916b;
+  --on-accent: #10151e;
+  --focus: #83baff;
+  --code-bg: #0c111a;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+pre {
+  background: var(--code-bg);
+  color: var(--code-fg);
+}
+pre :is(.k, .kd, .kn, .kr, .kt, .o, .ow) {
+  color: #ffac92;
+}
+pre :is(.s, .s1, .s2, .sb, .sc, .sd, .se, .si, .sr, .ss, .sh, .sx) {
+  color: #abe9b9;
+}
+pre :is(.na, .nb, .nc, .nd, .nf, .nt, .nx) {
+  color: #97d8ff;
+}
+pre :is(.m, .mi, .mf, .mh, .mo, .kc) {
+  color: #d4b8ff;
+}
+pre :is(.c, .c1, .cm, .cp, .cs) {
+  color: #a4b7cf;
+  font-style: italic;
+}

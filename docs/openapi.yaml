@@ -26,6 +26,11 @@ paths:
                     type: boolean
                   public:
                     type: boolean
+                  brand:
+                    type: object
+                    properties:
+                      name: {type: string}
+                      logo: {type: string}
                   ranking:
                     type: boolean
         default:

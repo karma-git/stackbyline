@@ -32,6 +32,10 @@ services:
       ADMIN_SUBJECT: ${ADMIN_SUBJECT:-}
       DEFAULT_ROLE: ${DEFAULT_ROLE:-}
       ENABLE_RANKING: ${ENABLE_RANKING:-false}
+      BRAND_NAME: ${BRAND_NAME:-}
+      BRAND_ACCENT: ${BRAND_ACCENT:-}
+      BRAND_LOGO: ${BRAND_LOGO:-}
+      BRAND_FAVICON: ${BRAND_FAVICON:-}
       ENABLE_MCP: ${ENABLE_MCP:-false}
       PUBLIC_READ: ${PUBLIC_READ:-false}
     volumes:

@@ -6,7 +6,7 @@ export function Mark() {
       width="32"
       height="32"
       viewBox="0 0 32 32"
-      fill="#ff572c"
+      fill="var(--orange)"
       aria-hidden="true"
     >
       <path d="M1 12 13 2h10L11 12zM1 24 24 5h7v5L8 29H1zM15 29l16-13v8l-6 5z" />
@@ -107,7 +107,8 @@ function kind(tag: string) {
   return known[tag] ?? (tag?.codePointAt(0) || 0) % 5;
 }
 export function tagColor(tag: string) {
-  return palettes[kind(tag)][2];
+  const [, , , dark, light] = palettes[kind(tag)];
+  return `light-dark(${dark}, ${light})`;
 }
 
 export function Cover({ tag }: { tag: string }) {
