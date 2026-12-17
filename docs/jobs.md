@@ -92,3 +92,8 @@ go test -race ./...
 RELAY_SPEECH_PILOT=true go test -count=1 -run TestSpeechBrowser ./internal/app
 docker stop relay-test-nats
 ```
+
+При восстановлении в новом проекте Compose скрипт `ops/restore.sh` сбрасывает sent_at
+для ожидающих заданий. Не подключайте к копии рабочую очередь. Если используете встроенный
+брокер Compose, запустите в восстановленном проекте `docker compose --profile jobs up -d nats`.
+Включайте внешние провайдеры в копии только с разрешения владельцев материалов.

@@ -89,7 +89,12 @@ function Form({ initial }: { initial?: Article }) {
       const next = await api<Snapshot>(
         snapshot ? "articles/" + snapshot.slug : "articles",
         snapshot ? "PUT" : "POST",
-        { ...doc, version: snapshot?.version || 0, status },
+        {
+          ...doc,
+          version: snapshot?.version || 0,
+          status,
+          require_draft: status === "draft" && !published,
+        },
       );
       setSnapshot(next);
       setPublished(status !== "draft");

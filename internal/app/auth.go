@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +41,9 @@ func (s *server) setupOIDC(ctx context.Context) error {
 	s.oauth = oauth2.Config{Endpoint: p.Endpoint(), ClientID: s.ClientID, ClientSecret: s.Secret, RedirectURL: s.Origin + "/auth/callback", Scopes: scopes}
 	return nil
 }
+
+var authorDestination = regexp.MustCompile("^/(edit|translations)/[a-z0-9-]{1,90}$")
+
 func (s *server) login(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	state, nonce, verifier := token(), token(), oauth2.GenerateVerifier()
 	if _, err := s.pool.Exec(r.Context(), "DELETE FROM login_attempts WHERE expires_at<=now()"); err != nil {
@@ -50,6 +54,12 @@ func (s *server) login(w http.ResponseWriter, r *http.Request, _ db.User) error 
 		return err
 	}
 	s.cookie(w, "state", state, 600)
+	target := r.URL.Query().Get("return_to")
+	if authorDestination.MatchString(target) {
+		s.cookie(w, "author_path", target, 600)
+	} else {
+		s.cookie(w, "author_path", "", -1)
+	}
 	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 	return nil
 }
@@ -125,7 +135,12 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) err
 	if err = s.session(w, r, uid); err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	target := "/"
+	if c, e := r.Cookie("author_path"); e == nil && authorDestination.MatchString(c.Value) {
+		target = c.Value
+	}
+	s.cookie(w, "author_path", "", -1)
+	http.Redirect(w, r, target, http.StatusSeeOther)
 	return nil
 }
 func (s *server) session(w http.ResponseWriter, r *http.Request, uid int64) error {

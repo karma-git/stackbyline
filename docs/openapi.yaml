@@ -1214,6 +1214,9 @@ components:
     Post:
       type: object
       properties:
+        require_draft:
+          type: boolean
+          description: For draft autosaves. Do not unpublish an article promoted since the editor loaded.
         title:
           type: string
           maxLength: 180

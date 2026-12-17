@@ -35,7 +35,9 @@ test("the author can open an MCP draft in the Relay editor", async ({
       },
     });
     const data = await response.json();
+    await page.context().clearCookies();
     await page.goto(data.result.structuredContent.editor_url);
+    await page.getByRole("button", { name: /Maya Chen/ }).click();
     await expect(page.getByLabel("Title")).toHaveValue("Test from MCP");
     await expect(page.locator(".cm-content")).toContainText("Synthetic text");
   } finally {
