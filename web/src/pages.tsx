@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowLeft,
   Download,
+  Languages,
   PenLine,
   Trash2,
   BadgeCheck,
@@ -165,10 +166,14 @@ export function Profile() {
 export function ArticlePage() {
   const { slug } = useParams();
   const { data: a, error } = useData<Article>("articles/" + slug);
-  const { user } = useSession();
+  const { user, translation } = useSession();
   const [body, setBody] = useState("");
   const nav = useNavigate();
-  const { hash } = useLocation();
+  const { hash, search } = useLocation();
+  const english =
+    !!a?.english && new URLSearchParams(search).get("lang") === "en";
+  const text = english ? a?.english : a;
+  const lang = a?.english ? (english ? "en" : "ru") : undefined;
   const article = useRef<HTMLDivElement>(null);
   const [toc, setToc] = useState<{ id: string; title: string }[]>([]);
   useEffect(() => {
@@ -181,8 +186,8 @@ export function ArticlePage() {
         }),
       );
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
-  }, [a, hash]);
-  if (!a) return <Pending error={error} />;
+  }, [text, hash]);
+  if (!a || !text) return <Pending error={error} />;
   const owner = a.author_id === user.id;
   return (
     <>
@@ -191,10 +196,21 @@ export function ArticlePage() {
           <ArrowLeft />
           Feed
         </Link>
-        <a href={"/api/articles/" + slug + "/export"} className="ml-auto">
+        <a
+          href={
+            "/api/articles/" + slug + "/export" + (english ? "?lang=en" : "")
+          }
+          className="ml-auto"
+        >
           <Download />
           Markdown
         </a>
+        {owner && translation && user.role !== "member" && (
+          <Link to={"/translations/" + slug}>
+            <Languages />
+            Translation
+          </Link>
+        )}
         {owner && (
           <Link to={"/edit/" + slug}>
             <PenLine />
@@ -224,14 +240,39 @@ export function ArticlePage() {
           <Byline item={a} />
           <Follow author={a.author_id} active={a.following} />
         </div>
-        <h1>{a.title}</h1>
-        <p className="lead">{a.description}</p>
+        {a.english && (
+          <div className="languages" role="group" aria-label="Article language">
+            <Link
+              to={"/article/" + a.slug}
+              lang="ru"
+              aria-current={!english ? "page" : undefined}
+            >
+              Русский
+            </Link>
+            <Link
+              to="?lang=en"
+              lang="en"
+              aria-current={english ? "page" : undefined}
+            >
+              English
+            </Link>
+            {a.english.stale && (
+              <small>
+                English reflects an earlier revision of this article.
+              </small>
+            )}
+          </div>
+        )}
+        <h1 lang={lang}>{text.title}</h1>
+        <p lang={lang} className="lead">
+          {text.description}
+        </p>
         <Tags tags={a.tags} />
         {toc.length > 1 && (
           <details>
             <summary>On this page</summary>
             {toc.map((t) => (
-              <a href={"#" + t.id} key={t.id}>
+              <a href={"#" + t.id} lang={lang} key={t.id}>
                 {t.title}
               </a>
             ))}
@@ -239,10 +280,11 @@ export function ArticlePage() {
         )}
         <div
           className="prose"
+          lang={lang}
           ref={article}
-          dangerouslySetInnerHTML={{ __html: a.html }}
+          dangerouslySetInnerHTML={{ __html: text.html }}
         />
-        <Reactions item={a} />
+        <Reactions item={a} english={english} />
       </article>
       <section id="discussion" className="card discussion">
         <h2>Discussion ({a.comments})</h2>

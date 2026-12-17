@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/karma-git/engineering-community/internal/document"
 	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/engineering-community/internal/translation"
 )
 
 type submission struct {
@@ -20,9 +21,10 @@ type submission struct {
 	Version int    `json:"version"`
 }
 type saved struct {
-	ID      int64  `json:"id"`
-	Slug    string `json:"slug"`
-	Version int    `json:"version"`
+	TranslationURL string `json:"translation_url,omitempty"`
+	ID             int64  `json:"id"`
+	Slug           string `json:"slug"`
+	Version        int    `json:"version"`
 }
 
 var words = regexp.MustCompile("[^a-z0-9]+")
@@ -69,7 +71,8 @@ func (s *server) writeArticle(ctx context.Context, u db.User, slug string, in su
 
 func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in submission, draftOnly bool, key string) (saved, error) {
 	var out saved
-	if in.Status != "draft" && in.Status != "published" {
+	pending := in.Status == "revision" && slug != ""
+	if in.Status != "draft" && in.Status != "published" && !pending {
 		return out, bad
 	}
 	if err := in.Normalize(in.Status == "published"); err != nil {
@@ -112,11 +115,19 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			out.Slug = slugify(in.Title)
 			err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,body_md,body_html,status,published_at,slug)
     VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='published' THEN now() END,$8) RETURNING id,version`, append(args, out.Slug)...).Scan(&out.ID, &out.Version)
+		} else if pending {
+			out.Slug = slug
+			err = tx.QueryRow(ctx, `UPDATE articles SET pending_version=coalesce(pending_version,version)+1
+ WHERE author_id=$1 AND slug=$2 AND status='published' AND coalesce(pending_version,version)=$3
+ RETURNING id,pending_version`, uid, slug, in.Version).Scan(&out.ID, &out.Version)
+			if err == pgx.ErrNoRows {
+				return conflict
+			}
 		} else {
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,
-    published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=version+1
-    WHERE author_id=$1 AND slug=$8 AND version=$9 AND status<>'archived' AND (NOT $10::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
+    published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=coalesce(pending_version,version)+1,pending_version=NULL
+    WHERE author_id=$1 AND slug=$8 AND coalesce(pending_version,version)=$9 AND status<>'archived' AND (NOT $10::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
@@ -129,25 +140,47 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 				return err
 			}
 		}
-		if _, err = tx.Exec(ctx, "DELETE FROM article_assets WHERE article_id=$1", out.ID); err != nil {
-			return err
-		}
-		for _, m := range embedded.FindAllStringSubmatch(html, -1) {
-			var owner int64
-			if err = tx.QueryRow(ctx, "SELECT owner_id FROM assets WHERE id=$1", m[1]).Scan(&owner); err != nil || owner != uid {
-				return problem{422, "Upload images to your own account before embedding them"}
-			}
-			if _, err = tx.Exec(ctx, "INSERT INTO article_assets VALUES ($1,$2) ON CONFLICT DO NOTHING", out.ID, m[1]); err != nil {
+		if !pending && in.Status == "published" {
+			// A previous English release can still reference images removed from the new source.
+			var en string
+			if err = tx.QueryRow(ctx, `SELECT coalesce(e.body_html,'') FROM articles a `+englishJoin+` WHERE a.id=$1`, out.ID).Scan(&en); err != nil {
 				return err
 			}
+			html += en
+		}
+		if err = linkAssets(ctx, tx, out.ID, uid, html, !pending); err != nil {
+			return err
 		}
 		in.Version = out.Version
 		_, err = tx.Exec(ctx, "INSERT INTO article_revisions(article_id,version,editor_id,document) VALUES($1,$2,$3,$4)", out.ID, out.Version, uid, in)
+		if err == nil && s.Translator != nil && in.Status == "published" && translation.IsRussian(in.Document) {
+			out.TranslationURL = s.Origin + "/translations/" + out.Slug
+			return enqueue(ctx, tx, translationJob(out.ID, out.Version))
+		}
 		return err
 	})
 	return out, err
 }
 
+func linkAssets(ctx context.Context, tx pgx.Tx, id, uid int64, html string, live bool) error {
+	if live {
+		if _, err := tx.Exec(ctx, "DELETE FROM article_assets WHERE article_id=$1", id); err != nil {
+			return err
+		}
+	}
+	for _, m := range embedded.FindAllStringSubmatch(html, -1) {
+		var owner int64
+		if err := tx.QueryRow(ctx, "SELECT owner_id FROM assets WHERE id=$1", m[1]).Scan(&owner); err != nil || owner != uid {
+			return problem{422, "Upload images to your own account before embedding them"}
+		}
+		if live {
+			if _, err := tx.Exec(ctx, "INSERT INTO article_assets VALUES ($1,$2) ON CONFLICT DO NOTHING", id, m[1]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 func (s *server) preview(w http.ResponseWriter, r *http.Request, u db.User) error {
 	var in struct{ Body string }
 	if err := decode(r, &in); err != nil || len(in.Body) > document.MaxBody {
@@ -184,9 +217,29 @@ func (s *server) readArticle(ctx context.Context, uid int64, slug string) (artic
  WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version, &d.Status)
 	return d, err
 }
+func (s *server) workingCopy(r *http.Request, u db.User) (document.Document, string, saved, error) {
+	var d document.Document
+	var status string
+	var v saved
+	v.Slug = r.PathValue("slug")
+	err := s.pool.QueryRow(r.Context(), `SELECT a.id,a.status,r.version,r.document FROM articles a JOIN article_revisions r
+ ON r.article_id=a.id AND r.version=coalesce(a.pending_version,a.version)
+ WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived'`, u.ID, v.Slug).Scan(&v.ID, &status, &v.Version, &d)
+	return d, status, v, err
+}
 func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error {
 	slug := r.PathValue("slug")
-	d, err := s.readArticle(r.Context(), u.ID, slug)
+	var d articleDocument
+	var err error
+	if r.URL.Query().Get("edit") == "1" {
+		var v saved
+		d.Document, d.Status, v, err = s.workingCopy(r, u)
+		d.Version = v.Version
+	} else if r.URL.Query().Get("lang") == "en" {
+		err = s.pool.QueryRow(r.Context(), `SELECT e.title,e.description,a.tags,e.body_md,e.version FROM articles a JOIN translations e ON e.article_id=a.id AND e.version=a.english_version WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version)
+	} else {
+		d, err = s.readArticle(r.Context(), u.ID, slug)
+	}
 	if err != nil {
 		return err
 	}
@@ -201,7 +254,8 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 	return err
 }
 
-const columns = `a.id,a.slug,a.title,a.description,a.tags,a.version,a.status,a.published_at,a.updated_at,
+const englishJoin = ` LEFT JOIN translations e ON a.status='published' AND e.article_id=a.id AND e.version=a.english_version `
+const columns = `a.id,a.slug,a.tags,a.version,a.status,a.published_at,a.updated_at,
  a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, greatest(1,ceil(length(a.body_md)/1100.0)) minutes,
  (SELECT count(*) FROM votes WHERE article_id=a.id) votes,
  (SELECT count(*) FROM comments WHERE article_id=a.id AND NOT hidden) comments,
@@ -256,22 +310,40 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 		return nil, bad
 	}
 	if f.Q != "" {
-		order = "ts_rank(a.search,websearch_to_tsquery('simple',$4)) DESC," + order
+		order = "greatest(ts_rank(a.search,websearch_to_tsquery('simple',$4)),ts_rank(e.search,websearch_to_tsquery('simple',$4))) DESC," + order
 	}
-	return s.listContext(ctx, `SELECT `+columns+` FROM articles a JOIN users u ON a.author_id=u.id WHERE `+filter+`
+	const match = `($4::text<>'' AND e.version IS NOT NULL AND e.search @@ websearch_to_tsquery('simple',$4) AND NOT a.search @@ websearch_to_tsquery('simple',$4))`
+	return s.listContext(ctx, `SELECT `+columns+`,`+match+` en_match,
+ CASE WHEN `+match+` THEN e.title ELSE a.title END title,
+ CASE WHEN `+match+` THEN e.description ELSE a.description END description
+ FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE `+filter+`
  AND ($2::text='' OR a.tags @> ARRAY[$2]) AND ($3::bigint=0 OR a.author_id=$3)
- AND ($4::text='' OR a.search @@ websearch_to_tsquery('simple',$4))
+ AND ($4::text='' OR a.search @@ websearch_to_tsquery('simple',$4) OR e.search @@ websearch_to_tsquery('simple',$4))
  ORDER BY `+order+` LIMIT 20 OFFSET $5`, args...)
 }
 func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) error {
+	if r.URL.Query().Get("edit") == "1" {
+		d, status, v, err := s.workingCopy(r, u)
+		if err != nil {
+			return err
+		}
+		return reply(w, struct {
+			saved
+			document.Document
+			Status string `json:"status"`
+			Author int64  `json:"author_id"`
+		}{v, d, status, u.ID})
+	}
 	var data json.RawMessage
-	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item) FROM (SELECT `+columns+`,
+	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item) FROM (SELECT `+columns+`,a.title,a.description,
+ CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
+ 'title',e.title,'description',e.description,'html',e.body_html) END english,
  a.body_html html,a.body_md body, EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following,
  COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_id',c.author_id,'name',p.name,
  'avatar',(SELECT path FROM avatars WHERE user_id=p.id),
  'body',c.body,'at',c.created_at) ORDER BY c.id) FROM comments c JOIN users p ON c.author_id=p.id
  WHERE c.article_id=a.id AND NOT hidden),'[]') discussion
- FROM articles a JOIN users u ON a.author_id=u.id WHERE a.slug=$2
+ FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE a.slug=$2
  AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))) item`, u.ID, r.PathValue("slug")).Scan(&data)
 	if err != nil {
 		return err

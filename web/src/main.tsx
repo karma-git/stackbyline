@@ -25,6 +25,7 @@ import {
   House,
   LockKeyhole,
   KeyRound,
+  Languages,
   LogOut,
   Menu as MenuIcon,
   PenLine,
@@ -59,6 +60,7 @@ import {
 } from "./ui";
 import { ArticlePage, Profile, Audit } from "./pages";
 import { Tokens } from "./tokens";
+import { Review, Translations } from "./translations";
 import { ThemePicker } from "./theme";
 import "./styles.css";
 const Editor = lazy(() => import("./editor"));
@@ -181,7 +183,7 @@ function Account() {
   );
 }
 function Nav({ topics }: { topics: Topic[] }) {
-  const { user, demo, public: visible } = useSession();
+  const { user, demo, public: visible, translation } = useSession();
   const nav = [
     ["/", "Home", House],
     ["/topics", "Topics", Hash],
@@ -199,6 +201,11 @@ function Nav({ topics }: { topics: Topic[] }) {
             {label}
           </NavLink>
         ) : null,
+      )}
+      {translation && user.role !== "member" && (
+        <NavLink to="/translations">
+          <Languages /> Translations
+        </NavLink>
       )}
       <hr />
       <h3>My topics</h3>
@@ -473,16 +480,27 @@ function Directory({ topics }: { topics: Topic[] }) {
 function Workspace() {
   const { data: topics = [], error } = useData<Topic[]>("topics");
   const { pathname } = useLocation();
-  const editing = pathname === "/write" || pathname.startsWith("/edit/");
+  const { user, translation } = useSession();
+  const canTranslate = translation && user.role !== "member";
+  const wide =
+    pathname === "/write" ||
+    pathname.startsWith("/edit/") ||
+    (canTranslate && /^\/translations\/[^/]+\/?$/.test(pathname));
   return (
     <>
       <Header topics={topics} />
-      {editing ? (
+      {wide ? (
         <main className="editor-wrap">
           <Suspense fallback={<Pending />}>
             <Routes>
               <Route path="/write" element={<Editor key={pathname} />} />
               <Route path="/edit/:slug" element={<Editor key={pathname} />} />
+              {canTranslate && (
+                <Route
+                  path="/translations/:slug"
+                  element={<Review key={pathname} />}
+                />
+              )}
             </Routes>
           </Suspense>
         </main>
@@ -507,6 +525,9 @@ function Workspace() {
               <Route path="/people" element={<Directory topics={topics} />} />
               <Route path="/people/:id" element={<Profile />} />
               <Route path="/article/:slug" element={<ArticlePage />} />
+              {canTranslate && (
+                <Route path="/translations" element={<Translations />} />
+              )}
               <Route path="/tokens" element={<Tokens />} />
               <Route path="/audit" element={<Audit />} />
               <Route

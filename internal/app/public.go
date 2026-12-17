@@ -56,6 +56,8 @@ var publicHTML string
 var publicPage = template.Must(template.New("public").Parse(publicHTML))
 
 type post struct {
+	English, Stale                  bool
+	OriginalURL                     string
 	Title, Description, Author, URL string
 	Published                       time.Time
 	Body                            template.HTML
@@ -70,11 +72,14 @@ func (s *server) published(r *http.Request) ([]post, error) {
 	if len(q) > 256 {
 		return nil, bad
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT title,description,u.name,slug,published_at,
- CASE WHEN $1::text<>'' THEN body_html ELSE '' END
- FROM articles a JOIN users u ON a.author_id=u.id WHERE a.status='published'
- AND ($1='' OR slug=$1) AND ($2::text='' OR search @@ websearch_to_tsquery('simple',$2))
- ORDER BY published_at DESC,a.id DESC LIMIT 21 OFFSET $3`, slug, q, publicOffset(r))
+	rows, err := s.pool.Query(r.Context(), `SELECT a.title,a.description,u.name,a.slug,a.published_at,
+ CASE WHEN $1::text<>'' THEN a.body_html ELSE '' END,
+ coalesce(e.title,''),coalesce(e.description,''),CASE WHEN $1<>'' THEN coalesce(e.body_html,'') ELSE '' END,
+ e.version IS NOT NULL, coalesce(e.version<>a.version,false),a.search @@ websearch_to_tsquery('simple',$2)
+ FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE a.status='published'
+ AND ($1='' OR a.slug=$1) AND ($2::text='' OR a.search @@ websearch_to_tsquery('simple',$2)
+ OR e.search @@ websearch_to_tsquery('simple',$2))
+ ORDER BY a.published_at DESC,a.id DESC LIMIT 21 OFFSET $3`, slug, q, publicOffset(r))
 	if err != nil {
 		return nil, err
 	}
@@ -82,12 +87,18 @@ func (s *server) published(r *http.Request) ([]post, error) {
 	var items []post
 	for rows.Next() {
 		var p post
-		var body, key string
-		if err := rows.Scan(&p.Title, &p.Description, &p.Author, &key, &p.Published, &body); err != nil {
+		var body, key, enTitle, enDesc, enBody string
+		var originalMatch bool
+		if err := rows.Scan(&p.Title, &p.Description, &p.Author, &key, &p.Published, &body, &enTitle, &enDesc, &enBody, &p.English, &p.Stale, &originalMatch); err != nil {
 			return nil, err
 		}
-		p.URL = s.Origin + "/article/" + key
-		// Only the sanitized Goldmark output from persist() is trusted as HTML.
+		p.OriginalURL = s.Origin + "/article/" + key
+		p.URL = p.OriginalURL
+		if p.English && ((slug != "" && r.URL.Query().Get("lang") == "en") || (q != "" && !originalMatch)) {
+			p.Title, p.Description, body = enTitle, enDesc, enBody
+			p.URL += "?lang=en"
+		}
+		// Only sanitized document.Render output is stored as body_html.
 		p.Body = template.HTML(body)
 		items = append(items, p)
 	}

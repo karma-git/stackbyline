@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorView } from "@codemirror/view";
@@ -7,6 +7,7 @@ import {
   Upload,
   Download,
   ImagePlus,
+  Languages,
   Columns2,
   Eye,
   Code2,
@@ -32,7 +33,7 @@ const extensions = [
 ];
 type Snapshot = { id: number; version: number; slug: string };
 function Existing({ slug }: { slug: string }) {
-  const { data, error } = useData<Article>("articles/" + slug);
+  const { data, error } = useData<Article>("articles/" + slug + "?edit=1");
   const { user } = useSession();
   if (!data) return <Pending error={error} />;
   return data.author_id === user.id ? (
@@ -49,6 +50,7 @@ export default function Editor() {
 }
 function Form({ initial }: { initial?: Article }) {
   const theme = useTheme();
+  const { translation } = useSession();
   const [doc, setDoc] = useState<Doc>({
     title: initial?.title || "",
     description: initial?.description || "",
@@ -75,7 +77,10 @@ function Form({ initial }: { initial?: Article }) {
     setDirty(true);
     setDoc((prev) => ({ ...prev, ...update }));
   }
-  async function save(status: "draft" | "published", leave = false) {
+  async function save(
+    status: "draft" | "published" | "revision",
+    leave = false,
+  ) {
     if (saving.current) return;
     saving.current = true;
     setBusy(true);
@@ -87,7 +92,7 @@ function Form({ initial }: { initial?: Article }) {
         { ...doc, version: snapshot?.version || 0, status },
       );
       setSnapshot(next);
-      setPublished(status === "published");
+      setPublished(status !== "draft");
       setError("");
       if (sequence === change.current) {
         setDirty(false);
@@ -201,6 +206,24 @@ function Form({ initial }: { initial?: Article }) {
           )}
         </small>
         <div className="flex-1" />
+        {translation && snapshot && !busy && !dirty && (
+          <Link
+            className="btn outline-btn"
+            to={"/translations/" + snapshot.slug}
+          >
+            <Languages /> Translation
+          </Link>
+        )}
+        {translation && published && (
+          <Button
+            disabled={busy || !dirty}
+            variant="outline"
+            title="Save privately without changing the published article"
+            onClick={() => save("revision")}
+          >
+            Save revision
+          </Button>
+        )}
         <Button
           disabled={busy}
           variant="outline"
@@ -218,6 +241,7 @@ function Form({ initial }: { initial?: Article }) {
         </Button>
         <Button
           disabled={busy || !doc.title.trim() || !doc.body.trim()}
+          title={translation ? "Publish the original only" : undefined}
           onClick={() => save("published", true)}
         >
           {published ? "Update" : "Publish"}
