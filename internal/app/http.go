@@ -206,7 +206,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		return reply(w, object{"user": user, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
-		"POST /api/logout": s.logout, "PUT /api/me": s.editBio,
+		"POST /api/logout": s.logout, "PUT /api/me": s.editProfile,
 		"PUT /api/me/avatar": s.editAvatar, "DELETE /api/me/avatar": s.editAvatar,
 		"GET /api/avatars/{asset}": s.avatar,
 		"GET /api/articles":        s.feed, "GET /api/articles/{slug}": s.article,

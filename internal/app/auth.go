@@ -30,7 +30,10 @@ func (s *server) setupOIDC(ctx context.Context) error {
 		return err
 	}
 	s.verifier = p.Verifier(&oidc.Config{ClientID: s.ClientID})
-	scopes := []string{oidc.ScopeOpenID, "profile"}
+	scopes := []string{oidc.ScopeOpenID}
+	if !s.Public {
+		scopes = append(scopes, "profile")
+	}
 	if s.Group != "" {
 		scopes = append(scopes, "groups")
 	}
@@ -77,9 +80,6 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) err
 	if t.Claims(&claims) != nil || s.Group != "" && !slices.Contains(claims.Groups, s.Group) {
 		return forbidden
 	}
-	if strings.TrimSpace(claims.Name) == "" {
-		claims.Name = "Engineer"
-	}
 	var uid int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
@@ -89,7 +89,13 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) err
 		var e error
 		uid, e = q.IdentityUser(ctx, db.IdentityUserParams{Issuer: t.Issuer, Subject: t.Subject})
 		if errors.Is(e, pgx.ErrNoRows) {
-			uid, e = q.AddUser(ctx, db.AddUserParams{Name: claims.Name, Role: s.DefaultRole})
+			// A provider may supply a real name or an email as "name".
+			// Never copy those claims to a public byline.
+			name := strings.TrimSpace(claims.Name)
+			if s.Public || name == "" || strings.ContainsAny(name, "@＠") {
+				name = "Engineer-" + token()[:12]
+			}
+			uid, e = q.AddUser(ctx, db.AddUserParams{Name: name, Role: s.DefaultRole})
 			if e != nil {
 				return e
 			}

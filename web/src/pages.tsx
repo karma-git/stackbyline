@@ -31,6 +31,8 @@ export function Profile() {
     "people/" + id,
   );
   const [edit, setEdit] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setEdit(false), [id]);
   if (!data) return <Pending error={error} />;
   const { person: p, skills } = data,
     own = p.id === user.id;
@@ -43,13 +45,13 @@ export function Profile() {
           ) : (
             <Avatar id={p.id} src={p.avatar} size={66} />
           )}
-          <div className="grow">
+          <div className="grow min-w-0 wrap-anywhere">
             <h1>{p.name}</h1>
             <p>{p.bio}</p>
           </div>
           {own ? (
             <Button variant="outline" onClick={() => setEdit(!edit)}>
-              Edit bio
+              {edit ? "Cancel" : "Edit profile"}
             </Button>
           ) : (
             <Follow author={p.id} active={p.following} />
@@ -57,22 +59,46 @@ export function Profile() {
         </div>
         {own && edit && (
           <form
+            className="profile-form"
             onSubmit={(e) => {
               e.preventDefault();
-              mutate("me", { bio: new FormData(e.currentTarget).get("bio") })
+              const fields = new FormData(e.currentTarget);
+              setSaving(true);
+              mutate("me", { name: fields.get("name"), bio: fields.get("bio") })
                 .then(() => setEdit(false))
-                .catch(handleError);
+                .catch(handleError)
+                .finally(() => setSaving(false));
             }}
           >
+            <label htmlFor="display-name">Display name</label>
             <input
+              id="display-name"
               className="field"
-              aria-label="Bio"
+              aria-describedby="display-hint"
+              defaultValue={p.name}
+              name="name"
+              autoComplete="off"
+              required
+              maxLength={40}
+              pattern="[^@＠]+"
+              title="Choose a name without an @ sign."
+            />
+            <small id="display-hint">
+              This name appears on your articles and comments, including older
+              ones. Choose a nickname to keep your identity private.
+            </small>
+            <label htmlFor="profile-bio">Bio</label>
+            <input
+              id="profile-bio"
+              className="field"
               placeholder="What are you working on?"
               defaultValue={p.bio}
               name="bio"
               maxLength={180}
             />
-            <Button>Save</Button>
+            <Button disabled={saving}>
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
           </form>
         )}
         <div className="stats">

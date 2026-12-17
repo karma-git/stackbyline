@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -16,12 +17,42 @@ func ok(w http.ResponseWriter, err error) error {
 	}
 	return reply(w, object{"ok": true})
 }
-func (s *server) editBio(w http.ResponseWriter, r *http.Request, u db.User) error {
-	var in struct{ Bio string }
-	if decode(r, &in) != nil || utf8.RuneCountInString(in.Bio) > 180 {
+
+func validDisplayName(name string) bool {
+	if utf8.RuneCountInString(name) > 40 || strings.ContainsAny(name, "@＠") {
+		return false
+	}
+	visible := false
+	for _, r := range name {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			visible = true
+		}
+	}
+	return visible
+}
+
+func (s *server) editProfile(w http.ResponseWriter, r *http.Request, u db.User) error {
+	var in struct{ Name, Bio *string }
+	if decode(r, &in) != nil || (in.Name == nil && in.Bio == nil) {
 		return bad
 	}
-	return ok(w, s.q.UpdateBio(r.Context(), db.UpdateBioParams{ID: u.ID, Bio: strings.TrimSpace(in.Bio)}))
+	if in.Name != nil {
+		*in.Name = strings.TrimSpace(*in.Name)
+		if !validDisplayName(*in.Name) {
+			return problem{400, "Use up to 40 characters with a letter or number and no @ sign."}
+		}
+	}
+	if in.Bio != nil {
+		*in.Bio = strings.TrimSpace(*in.Bio)
+		if utf8.RuneCountInString(*in.Bio) > 180 {
+			return bad
+		}
+	}
+	_, err := s.pool.Exec(r.Context(), `UPDATE users SET name=COALESCE($2,name), bio=COALESCE($3,bio) WHERE id=$1`, u.ID, in.Name, in.Bio)
+	return ok(w, err)
 }
 
 func (s *server) topics(w http.ResponseWriter, r *http.Request, u db.User) error {
