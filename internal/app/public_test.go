@@ -5,6 +5,8 @@ import (
 	"github.com/karma-git/engineering-community/internal/document"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,7 +17,11 @@ func TestPublic(t *testing.T) {
 	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reply(w, object{"issuer": "http://" + r.Host}) }))
 	defer idp.Close()
 	issuer := idp.URL
-	cfg := Config{Public: true, Issuer: issuer, Origin: "https://example.test", Media: t.TempDir()}
+	policy := filepath.Join(t.TempDir(), "privacy.html")
+	if err := os.WriteFile(policy, []byte("<h1>Privacy</h1>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{PrivacyFile: policy, Public: true, Issuer: issuer, Origin: "https://example.test", Media: t.TempDir()}
 	h, err := New(ctx, cfg, pool)
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +45,13 @@ func TestPublic(t *testing.T) {
 	draft := write("draft-private", "draft")
 	pub := write("public-story <script>", "published")
 	anon := client{h, nil}
+	w := anon.send("GET", "/privacy", nil)
+	if w.Code != 200 || w.Body.String() != "<h1>Privacy</h1>" || w.Header().Get("X-Robots-Tag") != "" {
+		t.Fatal("missing public policy")
+	}
+	if !strings.Contains(anon.call(t, "GET", "/", nil, 200), `href="/privacy"`) || !strings.Contains(anon.call(t, "GET", "/api/me", nil, 200), `"privacy":true`) {
+		t.Fatal("missing privacy link")
+	}
 	for _, path := range []string{"/", "/feed.xml", "/article/" + pub.Slug, "/?q=story"} {
 		w := anon.send("GET", path, nil)
 		if w.Code != 200 || w.Header().Get("X-Robots-Tag") != "" || !strings.Contains(w.Body.String(), "public-story") || strings.Contains(w.Body.String(), "draft-private") || strings.Contains(w.Body.String(), "<script>") {

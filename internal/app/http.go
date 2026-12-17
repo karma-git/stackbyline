@@ -24,6 +24,7 @@ import (
 )
 
 type Config struct {
+	PrivacyFile                                                                     string
 	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
 	Demo, Ranking, Public                                                           bool
 }
@@ -31,7 +32,8 @@ type Config struct {
 func ConfigFromEnv() (Config, error) {
 	get := os.Getenv
 	c := Config{
-		Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
+		PrivacyFile: get("PRIVACY_POLICY_FILE"),
+		Addr:        get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
 		Media: get("MEDIA_DIR"), Issuer: get("OIDC_ISSUER"),
 		ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"),
 		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
@@ -184,6 +186,20 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		mux.HandleFunc("GET /auth/login", s.handle(s.login, false))
 		mux.HandleFunc("GET /auth/callback", s.handle(s.callback, false))
 	}
+	if c.PrivacyFile != "" {
+		policy, err := os.ReadFile(c.PrivacyFile)
+		if err != nil {
+			return nil, err
+		}
+		if len(policy) == 0 {
+			return nil, errors.New("empty privacy policy")
+		}
+		mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Del("X-Robots-Tag")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(policy)
+		})
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -203,7 +219,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 				return err
 			}
 		}
-		return reply(w, object{"user": user, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public})
+		return reply(w, object{"user": user, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public, "privacy": s.PrivacyFile != ""})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
 		"POST /api/logout": s.logout, "PUT /api/me": s.editProfile,

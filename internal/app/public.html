@@ -9,14 +9,14 @@
 <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="Relay">
 <style>
 body{font:17px/1.7 system-ui,sans-serif;background:#f7f8fa;color:#17202c;max-width:760px;margin:0 auto;padding:24px;overflow-wrap:anywhere}
-nav{display:flex;align-items:center;gap:22px;margin-bottom:44px;font-weight:600}nav a:first-child{margin-right:auto;font-size:26px;font-weight:800;letter-spacing:-.05em}
+nav{display:flex;align-items:center;gap:clamp(10px,3vw,22px);flex-wrap:wrap;margin-bottom:44px;font-weight:600}nav a:first-child{margin-right:auto;font-size:26px;font-weight:800;letter-spacing:-.05em}
 a{color:#bd3711;text-decoration:none}a:hover{text-decoration:underline}h1,h2{line-height:1.2;letter-spacing:-.035em}
 article,input{background:white;border:1px solid #e1e5ea;border-radius:16px;padding:clamp(16px,4vw,36px);margin-bottom:20px}
 h2 a{color:inherit}article>*:first-child{margin-top:0}small{color:#586575}
 input{width:100%;padding:14px;font:inherit;box-sizing:border-box}
 pre{background:#172231;color:white;padding:18px;border-radius:10px;overflow:auto}img{max-width:100%}table{display:block;overflow:auto}td,th{padding:7px;border:1px solid #e1e5ea}
 </style></head>
-<body><nav><a href="/">❯ Relay</a><a href="/feed.xml">RSS</a><a href="/auth/login">Sign in</a></nav>
+<body><nav><a href="/">❯ Relay</a><a href="/feed.xml">RSS</a>{{if .Privacy}}<a href="/privacy">Privacy</a>{{end}}<a href="/auth/login">Sign in</a></nav>
 <main>{{with .Article}}
 <article><h1>{{.Title}}</h1><small>{{.Author}} · {{.Published.Format "2 Jan 2006"}}</small>
 <p>{{.Description}}</p>{{.Body}}</article>

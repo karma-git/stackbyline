@@ -79,7 +79,8 @@ async function demo(subject: string) {
   await api("demo", "POST", { subject });
   location.assign("/");
 }
-function SignIn({ isDemo }: { isDemo: boolean }) {
+function SignIn({ session }: { session: Session }) {
+  const { demo: isDemo, privacy } = session;
   return (
     <main className="signin">
       <div className="card">
@@ -88,7 +89,9 @@ function SignIn({ isDemo }: { isDemo: boolean }) {
         <p>
           {isDemo
             ? "Pick a local account to explore the engineering community."
-            : "Sign in with your organization to read and publish engineering articles."}
+            : session.public
+              ? "Sign in to publish articles and join the discussion."
+              : "Sign in with your organization to read and publish engineering articles."}
         </p>
         {isDemo ? (
           accounts.map(([sub, name, role], i) => (
@@ -105,15 +108,22 @@ function SignIn({ isDemo }: { isDemo: boolean }) {
           ))
         ) : (
           <a href="/auth/login" className="btn primary">
-            Sign in with SSO <ArrowRight />
+            {session.public ? "Sign in" : "Sign in with SSO"} <ArrowRight />
           </a>
+        )}
+        {privacy && (
+          <p>
+            <a href="/privacy" className="underline">
+              Privacy policy
+            </a>
+          </p>
         )}
       </div>
     </main>
   );
 }
 function Account() {
-  const { user, demo: isDemo } = useSession();
+  const { user, demo: isDemo, privacy } = useSession();
   const navigate = useNavigate();
   return (
     <Menu.Root>
@@ -134,6 +144,11 @@ function Account() {
             <KeyRound />
             API tokens
           </Menu.Item>
+          {privacy && (
+            <Menu.Item asChild>
+              <a href="/privacy">Privacy policy</a>
+            </Menu.Item>
+          )}
           {user.role === "admin" && (
             <Menu.Item onSelect={() => navigate("/audit")}>
               <ShieldCheck />
@@ -538,7 +553,7 @@ function App() {
       {!data ? (
         <Pending error={error} />
       ) : !data.user.id ? (
-        <SignIn isDemo={data.demo} />
+        <SignIn session={data} />
       ) : (
         <Current.Provider value={data}>
           <Workspace />
