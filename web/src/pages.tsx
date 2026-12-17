@@ -32,6 +32,7 @@ export function Profile() {
   );
   const [edit, setEdit] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [profileError, setProfileError] = useState("");
   useEffect(() => setEdit(false), [id]);
   if (!data) return <Pending error={error} />;
   const { person: p, skills } = data,
@@ -50,7 +51,13 @@ export function Profile() {
             <p>{p.bio}</p>
           </div>
           {own ? (
-            <Button variant="outline" onClick={() => setEdit(!edit)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setProfileError("");
+                setEdit(!edit);
+              }}
+            >
               {edit ? "Cancel" : "Edit profile"}
             </Button>
           ) : (
@@ -64,9 +71,10 @@ export function Profile() {
               e.preventDefault();
               const fields = new FormData(e.currentTarget);
               setSaving(true);
+              setProfileError("");
               mutate("me", { name: fields.get("name"), bio: fields.get("bio") })
                 .then(() => setEdit(false))
-                .catch(handleError)
+                .catch((e: Error) => setProfileError(e.message))
                 .finally(() => setSaving(false));
             }}
           >
@@ -84,8 +92,9 @@ export function Profile() {
               title="Choose a name without an @ sign."
             />
             <small id="display-hint">
-              This name appears on your articles and comments, including older
-              ones. Choose a nickname to keep your identity private.
+              Choose a unique nickname. Uppercase and lowercase count as the
+              same name. Your new name will appear on past articles and comments
+              too.
             </small>
             <label htmlFor="profile-bio">Bio</label>
             <input
@@ -96,6 +105,11 @@ export function Profile() {
               name="bio"
               maxLength={180}
             />
+            {profileError && (
+              <div role="alert" className="text-sm text-red-700">
+                {profileError}
+              </div>
+            )}
             <Button disabled={saving}>
               {saving ? "Saving…" : "Save changes"}
             </Button>

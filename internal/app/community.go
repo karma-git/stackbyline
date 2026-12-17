@@ -1,12 +1,14 @@
 package app
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/karma-git/engineering-community/internal/document"
 	"github.com/karma-git/engineering-community/internal/store/db"
 )
@@ -52,6 +54,10 @@ func (s *server) editProfile(w http.ResponseWriter, r *http.Request, u db.User) 
 		}
 	}
 	_, err := s.pool.Exec(r.Context(), `UPDATE users SET name=COALESCE($2,name), bio=COALESCE($3,bio) WHERE id=$1`, u.ID, in.Name, in.Bio)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_display_name_key" {
+		return problem{http.StatusConflict, "That display name is taken. Choose a different one."}
+	}
 	return ok(w, err)
 }
 

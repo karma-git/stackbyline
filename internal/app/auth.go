@@ -53,6 +53,15 @@ func (s *server) login(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 	return nil
 }
+func createAccount(ctx context.Context, tx pgx.Tx, name, role string) (int64, error) {
+	var uid int64
+	err := tx.QueryRow(ctx, "INSERT INTO users(name,role) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id", name, role).Scan(&uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.New(tx).AddUser(ctx, db.AddUserParams{Name: "Engineer-" + token()[:12], Role: role})
+	}
+	return uid, err
+}
+
 func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	ctx := r.Context()
 	state, err := r.Cookie("state")
@@ -95,7 +104,8 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) err
 			if s.Public || name == "" || strings.ContainsAny(name, "@＠") {
 				name = "Engineer-" + token()[:12]
 			}
-			uid, e = q.AddUser(ctx, db.AddUserParams{Name: name, Role: s.DefaultRole})
+			// Shared corporate names must never link two independent identities.
+			uid, e = createAccount(ctx, tx, name, s.DefaultRole)
 			if e != nil {
 				return e
 			}
