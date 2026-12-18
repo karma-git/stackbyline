@@ -24,6 +24,8 @@ import (
 )
 
 type Config struct {
+	GoogleClientID, GoogleSecret, GitHubClientID, GitHubSecret, DexMigrationIssuer  string
+	OktaIssuer, OktaClientID, OktaSecret, OktaGroup, OktaAdminSubject               string
 	TelegramClientID, TelegramSecret                                                string
 	Speech                                                                          speech.SpeechSynthesizer
 	Voices                                                                          map[string]string
@@ -41,12 +43,11 @@ func ConfigFromEnv() (Config, error) {
 		Brand: BrandConfig{Name: get("BRAND_NAME"), Logo: get("BRAND_LOGO"), Favicon: get("BRAND_FAVICON"), Accent: get("BRAND_ACCENT")},
 		MCP:   get("ENABLE_MCP") == "true", Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
 		PrivacyFile: get("PRIVACY_POLICY_FILE"),
-		Media:       get("MEDIA_DIR"), Issuer: get("OIDC_ISSUER"),
-		ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"),
-		TelegramClientID: get("TELEGRAM_CLIENT_ID"), TelegramSecret: get("TELEGRAM_CLIENT_SECRET"),
-		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
-		Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
+		Media:       get("MEDIA_DIR"), Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
 		Ranking: get("ENABLE_RANKING") == "true", DefaultRole: get("DEFAULT_ROLE"),
+	}
+	if err := c.loadProviders(get); err != nil {
+		return c, err
 	}
 	c.Process = get("RELAY_PROCESS")
 	if c.Process != "" && c.Process != "all" && c.Process != "worker" && c.Process != "web" {
@@ -101,13 +102,13 @@ func ConfigFromEnv() (Config, error) {
 		return c, errors.New("BASE_URL must be an origin")
 	}
 	if c.Demo {
-		if c.Public || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.Scheme != "http" || c.Issuer != "" {
+		if c.Public || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.Scheme != "http" {
 			return c, errors.New("demo requires a dedicated local HTTP origin and no OIDC")
 		}
-	} else if u.Scheme != "https" || !strings.HasPrefix(c.Issuer, "https://") || c.ClientID == "" || c.Secret == "" {
-		return c, errors.New("set HTTPS BASE_URL, OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET")
+	} else if u.Scheme != "https" {
+		return c, errors.New("set HTTPS BASE_URL")
 	}
-	return c, c.validateTelegram()
+	return c, c.validateProviders()
 }
 
 type server struct {
@@ -204,8 +205,8 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error) {
-	s := &server{Config: c, pool: pool, q: db.New(pool)}
-	if err := c.validateTelegram(); err != nil {
+	s := &server{Config: c, pool: pool, q: db.New(pool), logins: []loginOption{}}
+	if err := c.validateProviders(); err != nil {
 		return nil, err
 	}
 	if c.Public && c.Demo {
@@ -214,10 +215,16 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	if err := os.MkdirAll(c.Media, 0700); err != nil {
 		return nil, err
 	}
+	mux := http.NewServeMux()
+	// Complete discovery before pinning new issuers in the database.
+	if !c.Demo {
+		if err := s.setupOIDC(ctx, mux); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.bind(ctx); err != nil {
 		return nil, err
 	}
-	mux := http.NewServeMux()
 	s.brand = registerBrand(mux, c.Brand)
 	mux.HandleFunc("GET /mcp", http.NotFound)
 	if c.MCP {
@@ -230,10 +237,6 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 			return nil, err
 		}
 		mux.HandleFunc("POST /api/demo", s.handle(s.demo, false))
-	} else {
-		if err := s.setupOIDC(ctx, mux); err != nil {
-			return nil, err
-		}
 	}
 	if c.PrivacyFile != "" {
 		policy, err := os.ReadFile(c.PrivacyFile)
@@ -300,6 +303,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	} {
 		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && (pattern == "GET /media/{asset}" || pattern == "GET /audio/{asset}"))))
 	}
+	mux.HandleFunc("GET /auth/", http.NotFound)
 	mux.HandleFunc("GET /api/", http.NotFound)
 	files := web.Files()
 	assets := http.FileServerFS(files)

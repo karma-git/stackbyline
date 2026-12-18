@@ -232,6 +232,7 @@ func TestCommunity(t *testing.T) {
 }
 func TestFailClosed(t *testing.T) {
 	t.Setenv("BASE_URL", "https://community.example")
+	t.Setenv("ENABLE_OIDC", "true")
 	t.Setenv("OIDC_ISSUER", "")
 	for _, value := range []string{"true", "false"} {
 		t.Setenv("DEMO", value)
