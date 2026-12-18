@@ -10,6 +10,7 @@ export type Session = {
   brand: { name: string; logo?: string };
   user: User;
   demo: boolean;
+  logins: { path: string; label: string }[] | null;
   ranking: boolean;
   translation: boolean;
   speech: boolean;
