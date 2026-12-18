@@ -23,33 +23,107 @@ func token() string          { b := make([]byte, 32); rand.Read(b); return hex.E
 func (s *server) cookie(w http.ResponseWriter, name, value string, seconds int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: seconds, HttpOnly: true, Secure: !s.Demo, SameSite: http.SameSiteLaxMode})
 }
-func (s *server) setupOIDC(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	p, err := oidc.NewProvider(ctx, s.Issuer)
-	if err != nil {
-		return err
+
+const telegramIssuer = "https://oauth.telegram.org"
+
+func (c Config) validateTelegram() error {
+	if c.TelegramClientID == "" && c.TelegramSecret == "" && c.Issuer != telegramIssuer {
+		return nil
 	}
-	s.verifier = p.Verifier(&oidc.Config{ClientID: s.ClientID})
-	scopes := []string{oidc.ScopeOpenID}
-	if !s.Public {
-		scopes = append(scopes, "profile")
+	if !c.Public || c.Demo || c.Group != "" {
+		return errors.New("Telegram login requires PUBLIC_READ=true, no demo and no OIDC_GROUP")
 	}
-	if s.Group != "" {
-		scopes = append(scopes, "groups")
+	if (c.TelegramClientID == "") != (c.TelegramSecret == "") {
+		return errors.New("set both TELEGRAM_CLIENT_ID and TELEGRAM_CLIENT_SECRET")
 	}
-	s.oauth = oauth2.Config{Endpoint: p.Endpoint(), ClientID: s.ClientID, ClientSecret: s.Secret, RedirectURL: s.Origin + "/auth/callback", Scopes: scopes}
+	if c.Issuer == telegramIssuer && c.TelegramClientID != "" {
+		return errors.New("Telegram is already the primary OIDC provider")
+	}
 	return nil
+}
+
+type loginOption struct {
+	Path  string `json:"path"`
+	Label string `json:"label"`
+}
+
+type loginProvider struct {
+	*server
+	oauth    oauth2.Config
+	verifier *oidc.IDTokenVerifier
+	telegram bool
+}
+
+func (s *server) setupOIDC(ctx context.Context, mux *http.ServeMux) error {
+	if s.Issuer != telegramIssuer {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		p, err := oidc.NewProvider(ctx, s.Issuer)
+		if err != nil {
+			return err
+		}
+		scopes := []string{oidc.ScopeOpenID}
+		label := "Sign in"
+		if !s.Public {
+			scopes = append(scopes, "profile")
+			label = "Sign in with SSO"
+		}
+		if s.Group != "" {
+			scopes = append(scopes, "groups")
+		}
+		provider := loginProvider{
+			server:   s,
+			oauth:    oauth2.Config{Endpoint: p.Endpoint(), ClientID: s.ClientID, ClientSecret: s.Secret, Scopes: scopes},
+			verifier: p.Verifier(&oidc.Config{ClientID: s.ClientID}),
+		}
+		provider.register(mux, "/auth", label)
+	}
+	prefix, id, secret := "/auth/telegram", s.TelegramClientID, s.TelegramSecret
+	if s.Issuer == telegramIssuer {
+		prefix, id, secret = "/auth", s.ClientID, s.Secret
+	}
+	if id != "" {
+		// Fixed endpoints allow the primary provider to start even when Telegram is offline.
+		keys := oidc.NewRemoteKeySet(ctx, telegramIssuer+"/.well-known/jwks.json")
+		provider := loginProvider{
+			server: s, telegram: true,
+			oauth: oauth2.Config{
+				Endpoint: oauth2.Endpoint{
+					AuthURL:   telegramIssuer + "/auth",
+					TokenURL:  telegramIssuer + "/token",
+					AuthStyle: oauth2.AuthStyleInHeader,
+				},
+				ClientID: id, ClientSecret: secret, Scopes: []string{oidc.ScopeOpenID},
+			},
+			verifier: oidc.NewVerifier(telegramIssuer, keys, &oidc.Config{
+				ClientID: id, SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256, oidc.EdDSA},
+			}),
+		}
+		provider.register(mux, prefix, "Continue with Telegram")
+	}
+	return nil
+}
+
+func (s *loginProvider) register(mux *http.ServeMux, prefix, label string) {
+	s.oauth.RedirectURL = s.Origin + prefix + "/callback"
+	s.logins = append(s.logins, loginOption{Path: prefix + "/login", Label: label})
+	mux.HandleFunc("GET "+prefix+"/login", s.handle(s.login, false))
+	mux.HandleFunc("GET "+prefix+"/callback", s.handle(s.callback, false))
+}
+
+// Bind each one-time attempt to the provider that initiated it.
+func (s *loginProvider) attemptHash(state string) string {
+	return digest(s.oauth.RedirectURL + "|" + state)
 }
 
 var authorDestination = regexp.MustCompile("^/(edit|translations)/[a-z0-9-]{1,90}$")
 
-func (s *server) login(w http.ResponseWriter, r *http.Request, _ db.User) error {
+func (s *loginProvider) login(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	state, nonce, verifier := token(), token(), oauth2.GenerateVerifier()
 	if _, err := s.pool.Exec(r.Context(), "DELETE FROM login_attempts WHERE expires_at<=now()"); err != nil {
 		return err
 	}
-	err := s.q.StartLogin(r.Context(), db.StartLoginParams{Hash: digest(state), Verifier: verifier, Nonce: nonce})
+	err := s.q.StartLogin(r.Context(), db.StartLoginParams{Hash: s.attemptHash(state), Verifier: verifier, Nonce: nonce})
 	if err != nil {
 		return err
 	}
@@ -72,14 +146,14 @@ func createAccount(ctx context.Context, tx pgx.Tx, name, role string) (int64, er
 	return uid, err
 }
 
-func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) error {
+func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.User) error {
 	ctx := r.Context()
 	state, err := r.Cookie("state")
 	if err != nil || state.Value == "" || state.Value != r.URL.Query().Get("state") {
 		return forbidden
 	}
 	s.cookie(w, "state", "", -1)
-	a, err := s.q.FinishLogin(ctx, digest(state.Value))
+	a, err := s.q.FinishLogin(ctx, s.attemptHash(state.Value))
 	if err != nil {
 		return forbidden
 	}
@@ -89,7 +163,9 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) err
 	}
 	raw, _ := tok.Extra("id_token").(string)
 	t, err := s.verifier.Verify(ctx, raw)
-	if err != nil || t.Nonce != a.Nonce || t.Subject == "" {
+	// Telegram may omit nonce in the code flow. State and S256 PKCE are
+	// mandatory for both providers. Reject any mismatched nonce.
+	if err != nil || t.Subject == "" || (t.Nonce != a.Nonce && !(s.telegram && t.Nonce == "")) {
 		return forbidden
 	}
 	var claims struct {
@@ -124,7 +200,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request, _ db.User) err
 		if e != nil {
 			return e
 		}
-		if t.Subject == s.AdminSubject {
+		if t.Issuer == s.Issuer && t.Subject == s.AdminSubject {
 			_, e = tx.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", uid)
 		}
 		return e
