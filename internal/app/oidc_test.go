@@ -208,9 +208,9 @@ func TestTelegramConfig(t *testing.T) {
 	}
 }
 
-type telegramTransport func(*http.Request) (*http.Response, error)
+type providerTransport func(*http.Request) (*http.Response, error)
 
-func (f telegramTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func (f providerTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestTelegramLogin(t *testing.T) {
 	pool := testPool(t)
@@ -227,7 +227,7 @@ func TestTelegramLogin(t *testing.T) {
 	}))
 	defer primary.Close()
 	var challenge string
-	transport := telegramTransport(func(r *http.Request) (*http.Response, error) {
+	transport := providerTransport(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		switch r.URL.String() {
 		case telegramIssuer + "/.well-known/jwks.json":
@@ -317,7 +317,7 @@ func TestProviderFlags(t *testing.T) {
 	t.Setenv("BASE_URL", "https://community.example")
 	t.Setenv("PUBLIC_READ", "true")
 	t.Setenv("DEMO", "false")
-	for _, prefix := range []string{"OKTA", "OIDC", "TELEGRAM"} {
+	for _, prefix := range []string{"OKTA", "OIDC", "TELEGRAM", "GOOGLE", "GITHUB"} {
 		t.Setenv("ENABLE_"+prefix, "false")
 		t.Setenv(prefix+"_CLIENT_ID", "client")
 		t.Setenv(prefix+"_CLIENT_SECRET", "secret")
@@ -326,10 +326,10 @@ func TestProviderFlags(t *testing.T) {
 	t.Setenv("OIDC_ISSUER", "https://id.example")
 	t.Setenv("OKTA_ISSUER", "https://org.okta.com/oauth2/default")
 	c, err := ConfigFromEnv()
-	if err != nil || c.Issuer != "" || c.OktaIssuer != "" || c.TelegramClientID != "" {
+	if err != nil || c.Issuer != "" || c.OktaIssuer != "" || c.TelegramClientID != "" || c.GoogleClientID != "" || c.GitHubClientID != "" {
 		t.Fatal("disabled providers should ignore credentials", err)
 	}
-	for _, prefix := range []string{"OKTA", "OIDC", "TELEGRAM"} {
+	for _, prefix := range []string{"OKTA", "OIDC", "TELEGRAM", "GOOGLE", "GITHUB"} {
 		t.Setenv("ENABLE_"+prefix, "true")
 		t.Setenv(prefix+"_CLIENT_SECRET", "")
 		if _, err := ConfigFromEnv(); err == nil {
@@ -338,7 +338,7 @@ func TestProviderFlags(t *testing.T) {
 		t.Setenv(prefix+"_CLIENT_SECRET", "secret")
 	}
 	c, err = ConfigFromEnv()
-	if err != nil || c.Issuer == "" || c.OktaIssuer == "" || c.TelegramClientID == "" {
+	if err != nil || c.Issuer == "" || c.OktaIssuer == "" || c.TelegramClientID == "" || c.GoogleClientID == "" || c.GitHubClientID == "" {
 		t.Fatal("expected all providers", err)
 	}
 	t.Setenv("OKTA_GROUP", "staff")
@@ -364,7 +364,7 @@ func TestProvidersDisabled(t *testing.T) {
 	if !strings.Contains(guest.call(t, "GET", "/api/me", nil, 200), `"logins":[]`) || strings.Contains(guest.call(t, "GET", "/", nil, 200), "/auth/") {
 		t.Fatal("disabled login advertised")
 	}
-	for _, prefix := range []string{"/auth", "/auth/okta", "/auth/telegram"} {
+	for _, prefix := range []string{"/auth", "/auth/okta", "/auth/telegram", "/auth/google", "/auth/github"} {
 		for _, path := range []string{"/login", "/callback"} {
 			guest.call(t, "GET", prefix+path, nil, 404)
 		}

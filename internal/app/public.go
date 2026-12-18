@@ -23,6 +23,15 @@ func (s *server) bind(ctx context.Context) error {
 	} else if s.Public {
 		mode = "public"
 	}
+	if s.DexMigrationIssuer != "" {
+		var matches bool
+		if err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM installation WHERE mode='public' AND issuer=$1)", s.DexMigrationIssuer).Scan(&matches); err != nil {
+			return err
+		}
+		if !matches {
+			return errors.New("DEX_MIGRATION_ISSUER does not match the installed public issuer")
+		}
+	}
 	// Pin each configurable issuer on first use. Disabling a provider must
 	// neither erase its binding nor prevent a subsequent restart.
 	result, err := s.pool.Exec(ctx, `INSERT INTO installation(mode,issuer,okta_issuer) VALUES($1,$2,$3)
