@@ -11,3 +11,5 @@
 *.log
 *.tgz
 !/web/dist/.keep
+
+/web/showcase-dist/

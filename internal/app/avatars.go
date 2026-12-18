@@ -6,13 +6,13 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/store/db"
 )
 
 const avatarLimit = 128 << 10
 const avatarSize = 160
 
-// Only the selected, cropped picture reaches Relay. Never store an email or a Gravatar hash.
+// Only the selected, cropped picture reaches Stackbyline. Never store an email or a Gravatar hash.
 func (s *server) editAvatar(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if r.Method == http.MethodDelete {
 		_, err := s.pool.Exec(r.Context(), "DELETE FROM avatars WHERE user_id=$1", u.ID)

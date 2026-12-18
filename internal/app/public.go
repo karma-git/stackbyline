@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/store/db"
 )
 
 // Bind each database to one audience and its configured issuers, including databases restored from backup.

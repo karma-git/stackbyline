@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/karma-git/engineering-community/internal/document"
+	"github.com/karma-git/stackbyline/internal/document"
 )
 
 func TestAdd(t *testing.T) {

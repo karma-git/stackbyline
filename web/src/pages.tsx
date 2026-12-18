@@ -43,7 +43,7 @@ export function Profile() {
     <>
       <section className="card profile">
         <div className="flex items-center gap-4 flex-wrap">
-          {own ? (
+          {own && import.meta.env.MODE !== "showcase" ? (
             <AvatarEditor user={p} />
           ) : (
             <Avatar id={p.id} src={p.avatar} size={66} />
@@ -198,8 +198,26 @@ export function ArticlePage() {
           Feed
         </Link>
         <a
+          download={
+            import.meta.env.MODE === "showcase" ? a.slug + ".md" : undefined
+          }
           href={
-            "/api/articles/" + slug + "/export" + (english ? "?lang=en" : "")
+            import.meta.env.MODE === "showcase"
+              ? "data:text/markdown;charset=utf-8," +
+                encodeURIComponent(
+                  "---\ntitle: " +
+                    JSON.stringify(a.title) +
+                    "\ndescription: " +
+                    JSON.stringify(a.description) +
+                    "\ntags: " +
+                    JSON.stringify(a.tags) +
+                    "\n---\n" +
+                    a.body,
+                )
+              : "/api/articles/" +
+                slug +
+                "/export" +
+                (english ? "?lang=en" : "")
           }
           className="ml-auto"
         >
@@ -281,7 +299,17 @@ export function ArticlePage() {
           <details>
             <summary>On this page</summary>
             {toc.map((t) => (
-              <a href={"#" + t.id} lang={lang} key={t.id}>
+              <a
+                href={
+                  (import.meta.env.MODE === "showcase"
+                    ? "#/article/" + slug
+                    : "") +
+                  "#" +
+                  t.id
+                }
+                lang={lang}
+                key={t.id}
+              >
                 {t.title}
               </a>
             ))}

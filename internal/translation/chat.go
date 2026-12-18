@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/karma-git/engineering-community/internal/document"
+	"github.com/karma-git/stackbyline/internal/document"
 )
 
 type Translator interface {

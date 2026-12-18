@@ -9,10 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/karma-git/engineering-community/internal/delivery"
-	"github.com/karma-git/engineering-community/internal/document"
-	"github.com/karma-git/engineering-community/internal/store/db"
-	"github.com/karma-git/engineering-community/internal/translation"
+	"github.com/karma-git/stackbyline/internal/delivery"
+	"github.com/karma-git/stackbyline/internal/document"
+	"github.com/karma-git/stackbyline/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/translation"
 )
 
 type job struct {

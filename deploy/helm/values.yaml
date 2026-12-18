@@ -1,4 +1,4 @@
-image: engineering-community:0.1.0
+image: stackbyline:0.1.0
 existingSecret: relay-config
 storageSize: 5Gi
 resources:

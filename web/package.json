@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "showcase": "tsc --noEmit && vite build --mode showcase --outDir showcase-dist --assetsDir stackbyline-demo && node showcase.mjs",
     "test": "playwright test"
   },
   "dependencies": {
@@ -28,13 +29,16 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "markdown-it": "^15.1.0",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "yaml": "^2.9.1"
   }
 }

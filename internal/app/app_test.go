@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/karma-git/engineering-community/internal/store"
+	"github.com/karma-git/stackbyline/internal/store"
 )
 
 func testPool(t *testing.T) *pgxpool.Pool {

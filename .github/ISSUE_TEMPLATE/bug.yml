@@ -1,0 +1,38 @@
+name: Bug report
+description: Help reproduce a problem in Stackbyline.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "Please omit tokens, passwords, private posts and identifiable logs. Use private security reporting for vulnerabilities."
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Where did this happen?
+      options:
+        - Browser demo
+        - Docker Compose
+        - Kubernetes
+        - Local development
+        - CLI or MCP
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include a small Markdown example if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Version, browser and operating system
+      placeholder: Commit or image tag, browser version, OS

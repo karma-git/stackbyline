@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/karma-git/engineering-community/internal/app"
-	"github.com/karma-git/engineering-community/internal/store"
+	"github.com/karma-git/stackbyline/internal/app"
+	"github.com/karma-git/stackbyline/internal/store"
 )
 
 func main() {

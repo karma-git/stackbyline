@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/karma-git/engineering-community/internal/document"
+	"github.com/karma-git/stackbyline/internal/document"
 )
 
 // These fixtures only exist in the test binary. No external API receives text.

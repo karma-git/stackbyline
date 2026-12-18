@@ -26,7 +26,7 @@ go build -o bin/community ./cmd/community
 bin/community add --help
 ```
 
-### Подключение к Relay
+### Подключение к Stackbyline
 
 В меню аккаунта откройте **API tokens**, выберите **Publish** и нажмите **Generate token**. Это доступно авторам и администраторам. Токен **Read** позволяет получать доступные статьи по slug и выгружать Markdown. **Publish** также даёт создание и изменение собственных статей. Токен действует 30 дней, показывается один раз и хранится в БД как SHA-256.
 
@@ -34,7 +34,7 @@ bin/community add --help
 
 ```sh
 export COMMUNITY_URL=http://localhost:3000
-printf 'Relay token '
+printf 'Stackbyline token '
 read -rs COMMUNITY_TOKEN
 printf '\n'
 export COMMUNITY_TOKEN
@@ -95,7 +95,7 @@ bin/community add --export --title "План миграции" --tags go,postgre
 bin/community preview article.md > preview.html
 ```
 
-В статическом демо Sites статьи хранятся в браузере. Откройте **Write → Import**, выберите `article.md` и нажмите **Save draft** или **Publish**. Прямые сетевые команды работают с экземпляром Relay на Go и PostgreSQL.
+В статическом демо Sites статьи хранятся в браузере. Откройте **Write → Import**, выберите `article.md` и нажмите **Save draft** или **Publish**. Прямые сетевые команды работают с экземпляром Stackbyline на Go и PostgreSQL.
 
 При включённом [переводе](jobs.md) публикация русского оригинала возвращает дополнительное поле
 `translation_url`. Откройте эту ссылку и подтвердите английский текст в браузере.

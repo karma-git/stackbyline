@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/karma-git/engineering-community/internal/document"
+	"github.com/karma-git/stackbyline/internal/document"
 )
 
 // Exercise the actual stateless transport, including the authentication middleware.

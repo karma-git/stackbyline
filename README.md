@@ -1,92 +1,57 @@
-# Relay
+# Stackbyline
 
-Платформа технических публикаций для инженерных команд. Статьи можно писать в браузере или в IDE, обсуждать с коллегами и находить авторов по темам их работ. Relay — рабочее название проекта.
+**A self-hosted engineering blog for teams that write in Markdown.** Publish a runbook from your terminal, review it in a split editor, and find the engineer who wrote it by searching for a topic.
 
-![Лента Relay с демонстрационными данными](docs/feed.png)
+[Try the live demo](https://stackbyline.andrewhorbach.com/) · [Open the editor](https://stackbyline.andrewhorbach.com/#/edit/running-karpenter-in-production) · [Self-hosting guide](docs/README.md) · [По-русски](README.ru.md)
 
-## Попробовать локально
+[![Stackbyline feed with articles about Karpenter and PostgreSQL, topic filters and contributors](docs/feed.png)](https://stackbyline.andrewhorbach.com/)
 
-Понадобятся Docker с Compose v2 и свободный порт 3000.
+## Take a one-minute tour
+
+1. Open [Maya’s Karpenter article](https://stackbyline.andrewhorbach.com/#/article/running-karpenter-in-production). Click **Edit**, add a note to the runbook and click **Update**.
+2. Switch to **Sam Taylor** in the account menu. Bookmark the article and comment on the change.
+3. Open **#kubernetes** and choose **Find experts** to see who writes about it.
+
+The hosted demo runs in your browser. Edits live in the current tab and **Account → Reset demo** restores the samples. The demo uses a local Markdown renderer. Server-side uploads, API tokens and sign-in are available in the self-hosted app.
+
+## Run locally
+
+With Docker and Compose v2 installed, run
 
 ```sh
+git clone https://github.com/karma-git/stackbyline.git
+cd stackbyline
 docker compose --env-file demo.env up --build -d
-docker compose --env-file demo.env logs -f app
 ```
 
-Откройте [localhost:3000](http://localhost:3000). Для демо используйте именно localhost, поскольку адрес проверяется при записи. Остановка с сохранением данных выполняется командой `docker compose --env-file demo.env down`.
+Open [localhost:3000](http://localhost:3000) and choose an account. The demo includes six sample articles, an author, a reader and an administrator. Keep the passwordless demo on localhost. Stop it with `docker compose --env-file demo.env down`.
 
-1. Выберите **Maya Chen**, нажмите **Write** и импортируйте [один из примеров](internal/app/examples/1.md) или введите собственный Markdown. Черновик сохраняется после паузы. Его можно открыть через **Drafts**.
-2. Проверьте результат в **Split** или **Preview**. Нажмите **Publish**. Чтобы изменить опубликованную статью, откройте **Edit** и выберите **Update**. Кнопка **Unpublish** возвращает её в личные черновики.
-3. Через меню аватара переключитесь на **Sam Taylor**. Найдите публикацию, оставьте комментарий, добавьте закладку и откройте профиль автора. Подтверждение навыка можно отозвать.
-4. **Alex Morgan** может архивировать публикации и проверять журнал модерации.
+## Start with the file you already have
 
-Деморежим разрешает вход без пароля и использует отдельный проект Compose. Держите его на локальной машине. Для работы с реальными данными [настройте вход и отдельную базу](docs/operations.md#способы-входа). По умолчанию вход через SSO выключен. Для каждого способа входа задайте свой флаг в `true` и параметры клиента. Доступны `ENABLE_GOOGLE`, `ENABLE_GITHUB`, `ENABLE_TELEGRAM`, `ENABLE_OKTA` и `ENABLE_OIDC`.
+[![Markdown source and live preview of an infrastructure runbook in Stackbyline](docs/editor.png)](https://stackbyline.andrewhorbach.com/#/edit/running-karpenter-in-production)
 
-### Имя в профиле
-
-Откройте **My profile → Edit profile** и укажите имя в поле **Display name**. Подойдёт ник длиной до 40 символов с буквой или цифрой. Знак `@` запрещён. Ник должен быть уникальным без учёта регистра. Новое имя появится и под прежними статьями и комментариями. Ссылка на профиль и подписки сохранятся.
-
-На публичном сайте при первом входе Relay выдаёт случайный ник вида `Engineer-7c61a5db9431`. Настоящее имя и адрес почты из профиля провайдера не становятся подписью. Не указывайте личные данные в биографии, статьях и комментариях, если хотите сохранить анонимность.
-
-### Фото профиля
-
-В меню аккаунта выберите **My profile** и нажмите на камеру у аватара. Загрузите файл через **Upload photo** или введите адрес, связанный с Gravatar, и нажмите **Find**. Проверьте обрезку и нажмите **Save photo**. Кнопка **Remove** возвращает стандартную иллюстрацию.
-
-Relay импортирует снимок один раз. Для обновления повторите импорт. Внешний запрос выполняется только по нажатию **Find**. [Подробности о данных и доступе](docs/operations.md#фото-профиля).
-
-## Добавить статью из терминала
-
-Соберите CLI командой `make cli`. В меню аккаунта откройте **API tokens**, выберите **Publish** и нажмите **Generate token**. Задайте `COMMUNITY_URL` и `COMMUNITY_TOKEN` по [инструкции](docs/authoring.md#командная-строка).
+Import a Markdown file in the editor or send it from your terminal. Build the CLI with `make cli`, create a **Publish** token under **Account → API tokens**, and [configure the CLI](docs/README.md#publish-from-the-terminal).
 
 ```sh
-bin/community add --title "Заметки о релизе" --tags go,infra notes.md
+bin/community add --title "What changed after the outage" --tags go,postgresql notes.md
 ```
 
-Команда создаёт личный черновик и возвращает ссылку на редактор. Для немедленной публикации добавьте `--publish` перед именем файла. Можно передать текст через `--body` или стандартный ввод. Каждый запуск `add` создаёт отдельную статью. Для правок используйте [обновление по версии](docs/authoring.md#обновление-статьи).
+The command returns an editor link to a private draft. Add `--publish` to publish immediately. You can export the article as Markdown with YAML front matter at any time.
 
-## Дополнительные возможности
+## What you can host
 
-Через [MCP](docs/mcp.md) можно читать статьи и готовить личные черновики.
-Администратор задаёт [оформление](docs/operations.md#оформление-инстанса) при запуске.
-Выбор темы хранится в браузере. Для [перевода и аудио](docs/jobs.md) нужен отдельный JetStream.
-Подтверждать английский текст и заказывать озвучку может только автор.
-MCP и обе интеграции с моделями по умолчанию выключены.
-
-## Возможности
-
-| Область | Что реализовано |
+| For | Features |
 | --- | --- |
-| Публикации | CodeMirror 6, GFM, подсветка кода, оглавление, YAML frontmatter, импорт и экспорт, история ревизий в БД, оптимистическая блокировка |
-| Поиск | PostgreSQL FTS с GIN и весами, фильтры по тегу и автору, ленты последних и популярных статей, персональная лента |
-| Сообщество | Комментарии, закладки, благодарности, подписки, профили с подтверждениями по темам, опциональный рейтинг на основе журнала голосов |
-| Корпоративный режим | OIDC Code Flow с PKCE, проверка группы, роли member/author/admin, закрытые медиа, модерация и аудит |
-| Публичный режим | Отдельный экземпляр с HTML для гостей, canonical и Open Graph, поиском, RSS и лимитом записей. Авторизация для взаимодействия |
-| Работа из IDE | Локальный preview, выдача и отзыв токенов, получение, создание и обновление документов из CLI |
+| Authors | CodeMirror, autosaved drafts, syntax highlighting, Markdown import and export, revision checks |
+| Readers | Full-text search, topic feeds, bookmarks, article discussions and author profiles |
+| Teams | Private access through OIDC or Okta, group checks, moderation and an audit log |
+| Public blogs | Server-rendered articles, RSS, Google, GitHub and Telegram sign-in |
+| Editors and tools | CLI, [REST API](docs/openapi.yaml), optional [MCP tools](docs/mcp.md) for search and drafting |
 
-## Устройство
+A Go server embeds the React frontend. PostgreSQL handles storage and search. Uploaded media lives on a separate volume. Translation and narration are optional and require NATS JetStream. All sign-in providers and model integrations are off by default.
 
-Один сервер Go раздаёт встроенный React-клиент, обслуживает REST и рендерит Markdown. Второй контейнер запускает PostgreSQL 18. Медиа лежат в отдельном томе. Node.js нужен во время сборки.
+## Project notes
 
-- [Исследование и ADR-0001](docs/adr/0001-engineering-community-platform.md)
-- [Установка, восстановление, безопасность и Helm](docs/operations.md)
-- [Формат статей и CLI](docs/authoring.md)
-- [OpenAPI](docs/openapi.yaml)
-- [Локальный MCP, права и контракт инструментов](docs/mcp.md)
-- [Перевод статей, проверка и фоновые задания](docs/jobs.md)
-- [Тесты и ограничения пилота](docs/verification.md)
+Stackbyline is a small personal project. Start with the [documentation](docs/README.md) for deployment, configuration and limitations. The [Russian guide](README.ru.md) covers profile settings and local development.
 
-## Разработка
-
-Нужны Go 1.26.12 или новее, Node.js 24, npm и отдельная локальная база PostgreSQL. `make build` устанавливает зависимости из lock-файла, собирает UI и создаёт `bin/server` и `bin/community`. После правок в `web/src` повторите сборку UI и Go.
-
-```sh
-make build
-export DATABASE_URL='postgres://localhost/relay_dev?sslmode=disable'
-DEMO=true BASE_URL=http://localhost:3000 LISTEN=127.0.0.1:3000 bin/server
-```
-
-Goose применяет новые миграции при запуске. SQL для учетных записей и сессий хранится в `internal/store/queries.sql`. После его изменения выполните `sqlc generate` с sqlc 1.31.1. Составные запросы ленты и социальных действий используют pgx напрямую. Теги хранятся как нормализованный массив с GIN. Подробности реализации находятся в `internal/app` и `internal/document`.
-
-## Статус
-
-Версия для пилота. До внешнего запуска нужны проверка политик IdP, тесты в целевой инфраструктуре, согласование модерации и лицензии. В ADR предложена Apache-2.0. Решение о лицензировании кода, материалах авторов и публикации проекта остаётся за владельцем. Код сторонних платформ не копировался.
+Found a bug or have a publishing workflow in mind? [Open an issue](https://github.com/karma-git/stackbyline/issues/new/choose). Report security problems [privately](SECURITY.md).
