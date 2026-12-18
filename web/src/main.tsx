@@ -123,16 +123,21 @@ function SignIn({ session }: { session: Session }) {
             </button>
           ))
         ) : (
-          <a
-            href={
-              destination === "/"
-                ? "/auth/login"
-                : "/auth/login?return_to=" + encodeURIComponent(destination)
-            }
-            className="btn primary"
-          >
-            {session.public ? "Sign in" : "Sign in with SSO"} <ArrowRight />
-          </a>
+          <div className="flex flex-col gap-3">
+            {session.logins?.map(({ path, label }) => (
+              <a
+                key={path}
+                href={
+                  destination === "/"
+                    ? path
+                    : path + "?return_to=" + encodeURIComponent(destination)
+                }
+                className="btn primary"
+              >
+                {label} <ArrowRight />
+              </a>
+            ))}
+          </div>
         )}
         {privacy && (
           <p>
