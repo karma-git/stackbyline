@@ -24,6 +24,7 @@ import (
 )
 
 type Config struct {
+	GoogleClientID, GoogleSecret, GitHubClientID, GitHubSecret, DexMigrationIssuer  string
 	OktaIssuer, OktaClientID, OktaSecret, OktaGroup, OktaAdminSubject               string
 	TelegramClientID, TelegramSecret                                                string
 	Speech                                                                          speech.SpeechSynthesizer

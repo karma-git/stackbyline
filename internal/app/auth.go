@@ -29,6 +29,21 @@ const telegramIssuer = "https://oauth.telegram.org"
 
 // Do not read credentials or contact discovery endpoints for disabled providers.
 func (c *Config) loadProviders(get func(string) string) error {
+	if get("ENABLE_GOOGLE") == "true" {
+		c.GoogleClientID, c.GoogleSecret = get("GOOGLE_CLIENT_ID"), get("GOOGLE_CLIENT_SECRET")
+		if c.GoogleClientID == "" || c.GoogleSecret == "" {
+			return errors.New("set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET")
+		}
+	}
+	if get("ENABLE_GITHUB") == "true" {
+		c.GitHubClientID, c.GitHubSecret = get("GITHUB_CLIENT_ID"), get("GITHUB_CLIENT_SECRET")
+		if c.GitHubClientID == "" || c.GitHubSecret == "" {
+			return errors.New("set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET")
+		}
+	}
+	if c.GoogleClientID != "" || c.GitHubClientID != "" {
+		c.DexMigrationIssuer = get("DEX_MIGRATION_ISSUER")
+	}
 	telegram := get("ENABLE_TELEGRAM") == "true"
 	legacyTelegram := get("OIDC_ISSUER") == telegramIssuer && get("TELEGRAM_CLIENT_ID") == "" && get("TELEGRAM_CLIENT_SECRET") == ""
 	if get("ENABLE_OIDC") == "true" || (telegram && legacyTelegram) {
@@ -63,6 +78,18 @@ func validIssuer(raw string) bool {
 }
 
 func (c Config) validateProviders() error {
+	if c.GoogleClientID != "" || c.GitHubClientID != "" {
+		if !c.Public || c.Demo || c.Group != "" || c.OktaGroup != "" {
+			return errors.New("direct Google and GitHub login require PUBLIC_READ=true, no demo and no group restrictions")
+		}
+		if dex := c.DexMigrationIssuer; dex != "" && (!validIssuer(dex) ||
+			(c.Issuer != "" && c.Issuer != dex) || dex == googleIssuer || dex == githubIssuer || dex == telegramIssuer) {
+			return errors.New("DEX_MIGRATION_ISSUER must be the previous Dex issuer")
+		}
+	}
+	if c.GoogleClientID != "" && (c.Issuer == googleIssuer || c.OktaIssuer == googleIssuer) {
+		return errors.New("Google is already configured as an OIDC issuer")
+	}
 	if c.Demo && (c.Issuer != "" || c.OktaIssuer != "" || c.TelegramClientID != "") {
 		return errors.New("demo requires all login providers disabled")
 	}
@@ -95,6 +122,7 @@ type loginProvider struct {
 	oauth               oauth2.Config
 	verifier            *oidc.IDTokenVerifier
 	telegram            bool
+	connector           string
 	group, adminSubject string
 }
 
@@ -128,6 +156,7 @@ func (s *server) setupOIDC(ctx context.Context, mux *http.ServeMux) error {
 		}
 		provider.register(mux, cfg.prefix, cfg.label)
 	}
+	s.registerDirect(ctx, mux)
 	prefix, id, secret := "/auth/telegram", s.TelegramClientID, s.TelegramSecret
 	if s.Issuer == telegramIssuer {
 		prefix, id, secret = "/auth", s.ClientID, s.Secret
@@ -187,7 +216,11 @@ func (s *loginProvider) login(w http.ResponseWriter, r *http.Request, _ db.User)
 	} else {
 		s.cookie(w, "author_path", "", -1)
 	}
-	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
+	if s.connector != "github" {
+		opts = append(opts, oidc.Nonce(nonce))
+	}
+	http.Redirect(w, r, s.oauth.AuthCodeURL(state, opts...), http.StatusFound)
 	return nil
 }
 func createAccount(ctx context.Context, tx pgx.Tx, name, role string) (int64, error) {
@@ -197,6 +230,33 @@ func createAccount(ctx context.Context, tx pgx.Tx, name, role string) (int64, er
 		return db.New(tx).AddUser(ctx, db.AddUserParams{Name: "Engineer-" + token()[:12], Role: role})
 	}
 	return uid, err
+}
+
+type identity struct{ Issuer, Subject, Name string }
+
+func (s *loginProvider) identify(ctx context.Context, tok *oauth2.Token, nonce string) (identity, error) {
+	if s.connector == "github" {
+		return githubIdentity(ctx, tok)
+	}
+	raw, _ := tok.Extra("id_token").(string)
+	t, err := s.verifier.Verify(ctx, raw)
+	// Telegram may omit nonce in the code flow. State and S256 PKCE are
+	// mandatory for all providers. Reject any mismatched nonce.
+	if err != nil || t.Subject == "" || (t.Nonce != nonce && !(s.telegram && t.Nonce == "")) {
+		return identity{}, forbidden
+	}
+	var claims struct {
+		Name   string
+		Groups []string
+	}
+	if t.Claims(&claims) != nil || s.group != "" && !slices.Contains(claims.Groups, s.group) {
+		return identity{}, forbidden
+	}
+	issuer := t.Issuer
+	if s.connector == "google" {
+		issuer = googleIssuer
+	}
+	return identity{Issuer: issuer, Subject: t.Subject, Name: claims.Name}, nil
 }
 
 func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.User) error {
@@ -214,49 +274,63 @@ func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.Us
 	if err != nil {
 		return forbidden
 	}
-	raw, _ := tok.Extra("id_token").(string)
-	t, err := s.verifier.Verify(ctx, raw)
-	// Telegram may omit nonce in the code flow. State and S256 PKCE are
-	// mandatory for both providers. Reject any mismatched nonce.
-	if err != nil || t.Subject == "" || (t.Nonce != a.Nonce && !(s.telegram && t.Nonce == "")) {
-		return forbidden
-	}
-	var claims struct {
-		Name   string
-		Groups []string
-	}
-	if t.Claims(&claims) != nil || s.group != "" && !slices.Contains(claims.Groups, s.group) {
+	t, err := s.identify(ctx, tok, a.Nonce)
+	if err != nil {
 		return forbidden
 	}
 	var uid int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		if _, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", t.Issuer+t.Subject); e != nil {
-			return e
+		ids := []db.IdentityUserParams{{Issuer: t.Issuer, Subject: t.Subject}}
+		if s.connector != "" && s.DexMigrationIssuer != "" {
+			ids = append(ids, db.IdentityUserParams{Issuer: s.DexMigrationIssuer, Subject: dexSubject(t.Subject, s.connector)})
 		}
-		var e error
-		uid, e = q.IdentityUser(ctx, db.IdentityUserParams{Issuer: t.Issuer, Subject: t.Subject})
-		if errors.Is(e, pgx.ErrNoRows) {
+		var missing []db.IdentityUserParams
+		for _, id := range ids {
+			if _, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", id.Issuer+id.Subject); e != nil {
+				return e
+			}
+			existing, e := q.IdentityUser(ctx, id)
+			if errors.Is(e, pgx.ErrNoRows) {
+				// Keep the Dex route consistent during a phased cutover. Once Dex
+				// is disabled, only look up old links, never create new ones.
+				if id.Issuer == t.Issuer || id.Issuer == s.Issuer {
+					missing = append(missing, id)
+				}
+				continue
+			}
+			if e != nil {
+				return e
+			}
+			if uid != 0 && uid != existing {
+				return forbidden
+			}
+			uid = existing
+		}
+		if uid == 0 {
 			// A provider may supply a real name or an email as "name".
 			// Never copy those claims to a public byline.
-			name := strings.TrimSpace(claims.Name)
+			name := strings.TrimSpace(t.Name)
 			if s.Public || name == "" || strings.ContainsAny(name, "@＠") {
 				name = "Engineer-" + token()[:12]
 			}
 			// Shared corporate names must never link two independent identities.
+			var e error
 			uid, e = createAccount(ctx, tx, name, s.DefaultRole)
 			if e != nil {
 				return e
 			}
-			e = q.LinkIdentity(ctx, db.LinkIdentityParams{Issuer: t.Issuer, Subject: t.Subject, UserID: uid})
 		}
-		if e != nil {
-			return e
+		for _, id := range missing {
+			if e := q.LinkIdentity(ctx, db.LinkIdentityParams{Issuer: id.Issuer, Subject: id.Subject, UserID: uid}); e != nil {
+				return e
+			}
 		}
 		if t.Subject == s.adminSubject {
-			_, e = tx.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", uid)
+			_, e := tx.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", uid)
+			return e
 		}
-		return e
+		return nil
 	})
 	if err != nil {
 		return err
