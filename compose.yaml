@@ -32,6 +32,14 @@ services:
       DATABASE_URL: postgres://community:${POSTGRES_PASSWORD}@postgres:5432/community?sslmode=disable
       BASE_URL: ${BASE_URL:?Set BASE_URL}
       DEMO: ${DEMO:-false}
+      ENABLE_OIDC: ${ENABLE_OIDC:-false}
+      ENABLE_OKTA: ${ENABLE_OKTA:-false}
+      OKTA_ISSUER: ${OKTA_ISSUER:-}
+      OKTA_CLIENT_ID: ${OKTA_CLIENT_ID:-}
+      OKTA_CLIENT_SECRET: ${OKTA_CLIENT_SECRET:-}
+      OKTA_GROUP: ${OKTA_GROUP:-}
+      OKTA_ADMIN_SUBJECT: ${OKTA_ADMIN_SUBJECT:-}
+      ENABLE_TELEGRAM: ${ENABLE_TELEGRAM:-false}
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}

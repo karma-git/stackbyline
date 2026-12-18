@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,12 +27,54 @@ func (s *server) cookie(w http.ResponseWriter, name, value string, seconds int) 
 
 const telegramIssuer = "https://oauth.telegram.org"
 
-func (c Config) validateTelegram() error {
+// Do not read credentials or contact discovery endpoints for disabled providers.
+func (c *Config) loadProviders(get func(string) string) error {
+	telegram := get("ENABLE_TELEGRAM") == "true"
+	legacyTelegram := get("OIDC_ISSUER") == telegramIssuer && get("TELEGRAM_CLIENT_ID") == "" && get("TELEGRAM_CLIENT_SECRET") == ""
+	if get("ENABLE_OIDC") == "true" || (telegram && legacyTelegram) {
+		if get("OIDC_ISSUER") == telegramIssuer && !telegram {
+			return errors.New("Telegram requires ENABLE_TELEGRAM=true")
+		}
+		c.Issuer, c.ClientID, c.Secret = get("OIDC_ISSUER"), get("OIDC_CLIENT_ID"), get("OIDC_CLIENT_SECRET")
+		c.Group, c.AdminSubject = get("OIDC_GROUP"), get("ADMIN_SUBJECT")
+		if !validIssuer(c.Issuer) || c.ClientID == "" || c.Secret == "" {
+			return errors.New("set HTTPS OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET")
+		}
+	}
+	if get("ENABLE_OKTA") == "true" {
+		c.OktaIssuer, c.OktaClientID, c.OktaSecret = get("OKTA_ISSUER"), get("OKTA_CLIENT_ID"), get("OKTA_CLIENT_SECRET")
+		c.OktaGroup, c.OktaAdminSubject = get("OKTA_GROUP"), get("OKTA_ADMIN_SUBJECT")
+		if !validIssuer(c.OktaIssuer) || c.OktaClientID == "" || c.OktaSecret == "" {
+			return errors.New("set HTTPS OKTA_ISSUER, OKTA_CLIENT_ID and OKTA_CLIENT_SECRET")
+		}
+	}
+	if telegram {
+		c.TelegramClientID, c.TelegramSecret = get("TELEGRAM_CLIENT_ID"), get("TELEGRAM_CLIENT_SECRET")
+		if !legacyTelegram && (c.TelegramClientID == "" || c.TelegramSecret == "") {
+			return errors.New("set TELEGRAM_CLIENT_ID and TELEGRAM_CLIENT_SECRET")
+		}
+	}
+	return nil
+}
+
+func validIssuer(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
+
+func (c Config) validateProviders() error {
+	if c.Demo && (c.Issuer != "" || c.OktaIssuer != "" || c.TelegramClientID != "") {
+		return errors.New("demo requires all login providers disabled")
+	}
+	if c.OktaIssuer != "" && (c.OktaIssuer == c.Issuer || c.OktaIssuer == telegramIssuer) {
+		return errors.New("Okta requires a distinct issuer")
+	}
+
 	if c.TelegramClientID == "" && c.TelegramSecret == "" && c.Issuer != telegramIssuer {
 		return nil
 	}
-	if !c.Public || c.Demo || c.Group != "" {
-		return errors.New("Telegram login requires PUBLIC_READ=true, no demo and no OIDC_GROUP")
+	if !c.Public || c.Demo || c.Group != "" || c.OktaGroup != "" {
+		return errors.New("Telegram login requires PUBLIC_READ=true, no demo and no group restrictions")
 	}
 	if (c.TelegramClientID == "") != (c.TelegramSecret == "") {
 		return errors.New("set both TELEGRAM_CLIENT_ID and TELEGRAM_CLIENT_SECRET")
@@ -49,34 +92,41 @@ type loginOption struct {
 
 type loginProvider struct {
 	*server
-	oauth    oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	telegram bool
+	oauth               oauth2.Config
+	verifier            *oidc.IDTokenVerifier
+	telegram            bool
+	group, adminSubject string
 }
 
 func (s *server) setupOIDC(ctx context.Context, mux *http.ServeMux) error {
-	if s.Issuer != telegramIssuer {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		p, err := oidc.NewProvider(ctx, s.Issuer)
+	for _, cfg := range []struct{ issuer, id, secret, group, admin, prefix, label string }{
+		{s.Issuer, s.ClientID, s.Secret, s.Group, s.AdminSubject, "/auth", "Sign in with SSO"},
+		{s.OktaIssuer, s.OktaClientID, s.OktaSecret, s.OktaGroup, s.OktaAdminSubject, "/auth/okta", "Sign in with Okta"},
+	} {
+		if cfg.issuer == "" || cfg.issuer == telegramIssuer {
+			continue
+		}
+		discovery, cancel := context.WithTimeout(ctx, 15*time.Second)
+		p, err := oidc.NewProvider(discovery, cfg.issuer)
+		cancel()
 		if err != nil {
 			return err
 		}
 		scopes := []string{oidc.ScopeOpenID}
-		label := "Sign in"
 		if !s.Public {
 			scopes = append(scopes, "profile")
-			label = "Sign in with SSO"
+		} else if cfg.prefix == "/auth" {
+			cfg.label = "Sign in"
 		}
-		if s.Group != "" {
+		if cfg.group != "" {
 			scopes = append(scopes, "groups")
 		}
 		provider := loginProvider{
-			server:   s,
-			oauth:    oauth2.Config{Endpoint: p.Endpoint(), ClientID: s.ClientID, ClientSecret: s.Secret, Scopes: scopes},
-			verifier: p.Verifier(&oidc.Config{ClientID: s.ClientID}),
+			server: s, group: cfg.group, adminSubject: cfg.admin,
+			oauth:    oauth2.Config{Endpoint: p.Endpoint(), ClientID: cfg.id, ClientSecret: cfg.secret, Scopes: scopes},
+			verifier: p.Verifier(&oidc.Config{ClientID: cfg.id}),
 		}
-		provider.register(mux, "/auth", label)
+		provider.register(mux, cfg.prefix, cfg.label)
 	}
 	prefix, id, secret := "/auth/telegram", s.TelegramClientID, s.TelegramSecret
 	if s.Issuer == telegramIssuer {
@@ -98,6 +148,9 @@ func (s *server) setupOIDC(ctx context.Context, mux *http.ServeMux) error {
 			verifier: oidc.NewVerifier(telegramIssuer, keys, &oidc.Config{
 				ClientID: id, SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256, oidc.EdDSA},
 			}),
+		}
+		if s.Issuer == telegramIssuer {
+			provider.adminSubject = s.AdminSubject
 		}
 		provider.register(mux, prefix, "Continue with Telegram")
 	}
@@ -172,7 +225,7 @@ func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.Us
 		Name   string
 		Groups []string
 	}
-	if t.Claims(&claims) != nil || s.Group != "" && !slices.Contains(claims.Groups, s.Group) {
+	if t.Claims(&claims) != nil || s.group != "" && !slices.Contains(claims.Groups, s.group) {
 		return forbidden
 	}
 	var uid int64
@@ -200,7 +253,7 @@ func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.Us
 		if e != nil {
 			return e
 		}
-		if t.Issuer == s.Issuer && t.Subject == s.AdminSubject {
+		if t.Subject == s.adminSubject {
 			_, e = tx.Exec(ctx, "UPDATE users SET role='admin' WHERE id=$1", uid)
 		}
 		return e

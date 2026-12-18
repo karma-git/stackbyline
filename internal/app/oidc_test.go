@@ -21,10 +21,11 @@ import (
 // A local provider signs real ID tokens and validates the PKCE verifier.
 func TestLogin(t *testing.T) {
 	for _, public := range []bool{false, true} {
-		t.Run(map[bool]string{true: "public", false: "private"}[public], func(t *testing.T) { checkLogin(t, public) })
+		t.Run(map[bool]string{true: "public", false: "private"}[public], func(t *testing.T) { checkLogin(t, public, false) })
 	}
 }
-func checkLogin(t *testing.T, public bool) {
+func TestOktaLogin(t *testing.T) { checkLogin(t, false, true) }
+func checkLogin(t *testing.T, public, okta bool) {
 	pool := testPool(t)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -73,7 +74,15 @@ func checkLogin(t *testing.T, public bool) {
 		}
 		reply(w, object{"id_token": signed, "access_token": "test", "token_type": "Bearer"})
 	})
-	h, err := New(context.Background(), Config{Public: public, Media: t.TempDir(), Origin: "https://community.example", Issuer: idp.URL, Group: "team", ClientID: "relay", Secret: "test", DefaultRole: "author", AdminSubject: "42"}, pool)
+	cfg := Config{Public: public, Media: t.TempDir(), Origin: "https://community.example", DefaultRole: "author"}
+	prefix := "/auth"
+	if okta {
+		prefix = "/auth/okta"
+		cfg.OktaIssuer, cfg.OktaClientID, cfg.OktaSecret, cfg.OktaGroup, cfg.OktaAdminSubject = idp.URL, "relay", "test", "team", "42"
+	} else {
+		cfg.Issuer, cfg.ClientID, cfg.Secret, cfg.Group, cfg.AdminSubject = idp.URL, "relay", "test", "team", "42"
+	}
+	h, err := New(context.Background(), cfg, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,12 +94,18 @@ func checkLogin(t *testing.T, public bool) {
 		if code == "again" {
 			targetPath = "//other.invalid"
 		}
-		login := browser.send("GET", "/auth/login?return_to="+targetPath, nil).Result()
+		login := browser.send("GET", prefix+"/login?return_to="+targetPath, nil).Result()
 		target, e := login.Location()
 		if e != nil {
 			t.Fatal(e)
 		}
 		query := target.Query()
+		if query.Get("redirect_uri") != cfg.Origin+prefix+"/callback" {
+			t.Fatal(query)
+		}
+		if okta && query.Get("scope") != "openid profile groups" {
+			t.Fatal(query)
+		}
 		if public && query.Get("scope") != "openid groups" {
 			t.Fatal("Public login with a group gate should only request openid and groups")
 		}
@@ -99,8 +114,8 @@ func checkLogin(t *testing.T, public bool) {
 		}
 		requests.Store(code, query)
 		browser.cookie = login.Cookies()[0]
-		browser.call(t, "GET", "/auth/callback?state=bad", nil, 403)
-		callback := "/auth/callback?state=" + query.Get("state") + "&code=" + code
+		browser.call(t, "GET", prefix+"/callback?state=bad", nil, 403)
+		callback := prefix + "/callback?state=" + query.Get("state") + "&code=" + code
 		req := httptest.NewRequest("GET", callback, nil)
 		req.AddCookie(browser.cookie)
 		req.AddCookie(login.Cookies()[1])
@@ -187,7 +202,7 @@ func TestTelegramConfig(t *testing.T) {
 		{Public: true, TelegramClientID: "123", TelegramSecret: "secret", Issuer: telegramIssuer},
 		{Issuer: telegramIssuer},
 	} {
-		if c.validateTelegram() == nil {
+		if c.validateProviders() == nil {
 			t.Fatalf("accepted invalid Telegram configuration: %+v", c)
 		}
 	}
@@ -295,5 +310,105 @@ func TestTelegramPrimary(t *testing.T) {
 	s := server{Config: Config{Public: true, Issuer: telegramIssuer, ClientID: "123", Secret: "secret"}}
 	if err := s.setupOIDC(t.Context(), http.NewServeMux()); err != nil || len(s.logins) != 1 || s.logins[0].Path != "/auth/login" || !strings.Contains(s.logins[0].Label, "Telegram") {
 		t.Fatal(s.logins, err)
+	}
+}
+
+func TestProviderFlags(t *testing.T) {
+	t.Setenv("BASE_URL", "https://community.example")
+	t.Setenv("PUBLIC_READ", "true")
+	t.Setenv("DEMO", "false")
+	for _, prefix := range []string{"OKTA", "OIDC", "TELEGRAM"} {
+		t.Setenv("ENABLE_"+prefix, "false")
+		t.Setenv(prefix+"_CLIENT_ID", "client")
+		t.Setenv(prefix+"_CLIENT_SECRET", "secret")
+		t.Setenv(prefix+"_GROUP", "")
+	}
+	t.Setenv("OIDC_ISSUER", "https://id.example")
+	t.Setenv("OKTA_ISSUER", "https://org.okta.com/oauth2/default")
+	c, err := ConfigFromEnv()
+	if err != nil || c.Issuer != "" || c.OktaIssuer != "" || c.TelegramClientID != "" {
+		t.Fatal("disabled providers should ignore credentials", err)
+	}
+	for _, prefix := range []string{"OKTA", "OIDC", "TELEGRAM"} {
+		t.Setenv("ENABLE_"+prefix, "true")
+		t.Setenv(prefix+"_CLIENT_SECRET", "")
+		if _, err := ConfigFromEnv(); err == nil {
+			t.Fatal("missing secret accepted", prefix)
+		}
+		t.Setenv(prefix+"_CLIENT_SECRET", "secret")
+	}
+	c, err = ConfigFromEnv()
+	if err != nil || c.Issuer == "" || c.OktaIssuer == "" || c.TelegramClientID == "" {
+		t.Fatal("expected all providers", err)
+	}
+	t.Setenv("OKTA_GROUP", "staff")
+	if _, err := ConfigFromEnv(); err == nil {
+		t.Fatal("Telegram bypasses Okta group")
+	}
+	t.Setenv("ENABLE_TELEGRAM", "false")
+	t.Setenv("OKTA_ISSUER", "http://org.okta.com")
+	if _, err := ConfigFromEnv(); err == nil {
+		t.Fatal("insecure Okta issuer")
+	}
+}
+
+func TestProvidersDisabled(t *testing.T) {
+	pool := testPool(t)
+	cfg := Config{Media: t.TempDir(), Origin: "https://community.example", Public: true}
+	ctx := t.Context()
+	h, err := New(ctx, cfg, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := client{h: h}
+	if !strings.Contains(guest.call(t, "GET", "/api/me", nil, 200), `"logins":[]`) || strings.Contains(guest.call(t, "GET", "/", nil, 200), "/auth/") {
+		t.Fatal("disabled login advertised")
+	}
+	for _, prefix := range []string{"/auth", "/auth/okta", "/auth/telegram"} {
+		for _, path := range []string{"/login", "/callback"} {
+			guest.call(t, "GET", prefix+path, nil, 404)
+		}
+	}
+	guest.call(t, "GET", "/api/articles", nil, 401)
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reply(w, object{"issuer": "http://" + r.Host}) }))
+	defer idp.Close()
+	cfg.OktaIssuer, cfg.OktaClientID, cfg.OktaSecret = idp.URL, "client", "secret"
+	h, err = New(ctx, cfg, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.h = h
+	if body := guest.call(t, "GET", "/", nil, 200); !strings.Contains(body, `href="/auth/okta/login"`) || strings.Contains(body, `href="/auth/login"`) {
+		t.Fatal("wrong providers")
+	}
+	cfg.OktaIssuer = ""
+	if _, err = New(ctx, cfg, pool); err != nil {
+		t.Fatal(err)
+	}
+	cfg.OktaIssuer = idp.URL
+	if _, err = New(ctx, cfg, pool); err != nil {
+		t.Fatal(err)
+	}
+	cfg.OktaIssuer = "https://another.example"
+	if err := (&server{Config: cfg, pool: pool}).bind(ctx); err == nil {
+		t.Fatal("lost Okta issuer binding")
+	}
+}
+
+func TestLegacyTelegramOptIn(t *testing.T) {
+	env := map[string]string{"OIDC_ISSUER": telegramIssuer, "OIDC_CLIENT_ID": "123", "OIDC_CLIENT_SECRET": "secret"}
+	get := func(key string) string { return env[key] }
+	cfg := Config{Public: true}
+	if err := cfg.loadProviders(get); err != nil || cfg.Issuer != "" {
+		t.Fatal("credentials enabled Telegram", err)
+	}
+	env["ENABLE_OIDC"] = "true"
+	if err := cfg.loadProviders(get); err == nil {
+		t.Fatal("generic flag enabled Telegram")
+	}
+	delete(env, "ENABLE_OIDC")
+	env["ENABLE_TELEGRAM"] = "true"
+	if err := cfg.loadProviders(get); err != nil || cfg.Issuer != telegramIssuer || cfg.ClientID != "123" {
+		t.Fatal("legacy Telegram unavailable", err)
 	}
 }

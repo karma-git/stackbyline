@@ -10,9 +10,30 @@ GROUP BY normalize(casefold(normalize(btrim(name)) COLLATE pg_unicode_fast)) COL
 HAVING count(*) > 1;
 ```
 
+## Способы входа
+
+**Перед обновлением** явно включите используемые провайдеры. По умолчанию все три выключены, даже если в окружении остались ключи. Для каждого способа входа установите соответствующий флаг в `true` и перезапустите сервер. Для Compose пересоздайте контейнер командой `docker compose up -d --build`.
+
+| Провайдер | Флаг | Путь возврата на BASE_URL |
+| --- | --- | --- |
+| Универсальный OIDC | `ENABLE_OIDC=true` | `/auth/callback` |
+| Okta | `ENABLE_OKTA=true` | `/auth/okta/callback` |
+| Telegram | `ENABLE_TELEGRAM=true` | `/auth/telegram/callback` |
+
+Без активных провайдеров сервер запускается, вход и регистрация недоступны. Публичные материалы остаются доступны только в режиме `PUBLIC_READ=true`. Отключение способа входа сохраняет существующие сессии и API-токены. Локальный деморежим работает отдельно.
+
+Каждый включённый провайдер даёт самостоятельный способ входа. Ограничения групп и назначение администратора действуют в пределах соответствующего провайдера. При первом подключении база запоминает issuer отдельно для универсального OIDC и Okta. Отключение флага сохраняет привязку.
+
+### Okta
+
+1. Создайте в Okta приложение **OIDC / Web Application** с Authorization Code и секретом клиента. Укажите `https://community.example.org/auth/okta/callback` в **Sign-in redirect URIs**, заменив домен своим. Назначьте приложению пользователей или группы.
+2. Задайте `ENABLE_OKTA=true`, `OKTA_CLIENT_ID`, `OKTA_CLIENT_SECRET` и `OKTA_ISSUER`. Используйте [точный issuer сервера авторизации](https://developer.okta.com/docs/concepts/auth-servers/), например `https://example.okta.com` или `https://example.okta.com/oauth2/default`.
+3. При необходимости задайте `OKTA_GROUP` и настройте [массив groups в ID-токене](https://developer.okta.com/docs/guides/tokens/). При отсутствии требуемой группы сервер отклоняет вход. Для первого администратора можно указать `OKTA_ADMIN_SUBJECT` с точным значением `sub`.
+4. Проверьте **Sign in with Okta**. Если используете только Okta, оставьте остальные флаги выключенными.
+
 ## Закрытый экземпляр
 
-1. Создайте отдельное приложение у корпоративного OIDC-провайдера. Разрешите Authorization Code Flow, PKCE S256, области `openid` и `profile`. Redirect URI должен точно совпадать с `https://community.example.org/auth/callback` на вашем домене. Ограничьте доступ на стороне IdP корпоративным контингентом. Для дополнительного фильтра можно запросить `groups` и проверять точное совпадение значения в массиве групп ID-токена.
+1. Для универсального OIDC задайте `ENABLE_OIDC=true` и создайте отдельное приложение у корпоративного OIDC-провайдера. Разрешите Authorization Code Flow, PKCE S256, области `openid` и `profile`. Redirect URI должен точно совпадать с `https://community.example.org/auth/callback` на вашем домене. Ограничьте доступ на стороне IdP корпоративным контингентом. Для дополнительного фильтра можно запросить `groups` и проверять точное совпадение значения в массиве групп ID-токена.
 2. Выполните `cp .env.example .env` и `chmod 600 .env`. Заполните значения из таблицы. Для пароля PostgreSQL подойдёт результат `openssl rand -hex 32`. Используйте отдельную пару томов для каждого экземпляра. У демопроекта своё имя `relay-demo`.
 3. Выполните `docker compose up --build -d`. Проверьте `docker compose ps`, `docker compose logs app` и `curl -fsS http://127.0.0.1:3000/readyz`. Миграции выполняются на старте под блокировкой PostgreSQL. `/healthz` проверяет процесс, `/readyz` проверяет и БД.
 4. Направьте трафик через TLS-прокси на `127.0.0.1:3000`. Сохраняйте исходный Origin, разрешите вложения до 5 МиБ, отключите кеширование API, HTML и медиа. Для `/assets/` сервер задаёт длительное кеширование по хешу. Настройте защиту от частых запросов к входу, загрузке и поиску. Исключите параметры callback, cookie и Authorization из журналов.
@@ -84,7 +105,7 @@ curl -fsS http://127.0.0.1:3012/readyz
 
 ## Helm
 
-Chart использует одну реплику, внешний PostgreSQL и PVC типа ReadWriteOnce. Для закрытого кластера самостоятельно поместите собранный образ в разрешённый registry. Подготовьте существующий Kubernetes Secret с DATABASE_URL, BASE_URL, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET и при необходимости OIDC_GROUP, ADMIN_SUBJECT, DEFAULT_ROLE. Используйте TLS к внешней БД. Настройте TLS Ingress к Service на порт 80 на стороне кластера.
+Chart использует одну реплику, внешний PostgreSQL и PVC типа ReadWriteOnce. Для закрытого кластера самостоятельно поместите собранный образ в разрешённый registry. Подготовьте существующий Kubernetes Secret с DATABASE_URL, BASE_URL, флагами и параметрами выбранных провайдеров из раздела «Способы входа». Используйте TLS к внешней БД. Настройте TLS Ingress к Service на порт 80 на стороне кластера.
 
 ```sh
 helm lint deploy/helm
@@ -104,16 +125,16 @@ PVC сохраняется при удалении релиза. Для Helm и�
 
 ### Вход и регистрация через Telegram
 
-Telegram открывает регистрацию любому пользователю Telegram. Для этого нужны `PUBLIC_READ=true`, `DEMO=false` и пустой `OIDC_GROUP`. Перед включением проверьте `DEFAULT_ROLE=member`, поскольку в примере окружения указана роль `author`.
+Telegram открывает регистрацию любому пользователю Telegram. Для этого нужны `ENABLE_TELEGRAM=true`, `PUBLIC_READ=true`, `DEMO=false` и пустые настройки групп у активных провайдеров. Перед включением проверьте `DEFAULT_ROLE=member`, поскольку в примере окружения указана роль `author`.
 
 В [BotFather](https://t.me/BotFather) выберите бота и откройте **Login Widget**. Добавьте точный адрес возврата в **Allowed URLs**, заменив домен в таблице своим `BASE_URL`. Получите Client ID и Client Secret для [Telegram Login](https://core.telegram.org/bots/telegram-login). Храните секрет на сервере отдельно от токена бота.
 
 | Режим | Адрес возврата | Настройки |
 | --- | --- | --- |
-| Дополнительно к текущему провайдеру | `https://community.example.org/auth/telegram/callback` | Сохраните текущие `OIDC_*` и задайте `TELEGRAM_CLIENT_ID` и `TELEGRAM_CLIENT_SECRET` |
-| Только Telegram на новом экземпляре | `https://community.example.org/auth/callback` | Задайте `OIDC_ISSUER=https://oauth.telegram.org`, `OIDC_CLIENT_ID` и `OIDC_CLIENT_SECRET`. Оставьте `TELEGRAM_*` пустыми |
+| Самостоятельно или вместе с другими провайдерами | `https://community.example.org/auth/telegram/callback` | Задайте `TELEGRAM_CLIENT_ID` и `TELEGRAM_CLIENT_SECRET` |
+| Совместимость с прежним адресом возврата Telegram | `https://community.example.org/auth/callback` | Сохраните `OIDC_ISSUER=https://oauth.telegram.org`, `OIDC_CLIENT_ID` и `OIDC_CLIENT_SECRET`. Оставьте `TELEGRAM_*` пустыми |
 
-Перезапустите сервер и нажмите **Continue with Telegram**. Relay запрашивает только `openid`. При первом входе создаётся профиль со случайным псевдонимом. Повторный вход определяется по паре `iss` и `sub`. Учётные записи разных провайдеров остаются раздельными. `ADMIN_SUBJECT` действует только для основного провайдера.
+Перезапустите сервер и нажмите **Continue with Telegram**. Relay запрашивает только `openid`. При первом входе создаётся профиль со случайным псевдонимом. Повторный вход определяется по паре `iss` и `sub`. Учётные записи разных провайдеров остаются раздельными. `ADMIN_SUBJECT` применяется к Telegram только при использовании прежнего адреса возврата с учётными данными `OIDC_*`.
 
 ## Оформление инстанса
 
