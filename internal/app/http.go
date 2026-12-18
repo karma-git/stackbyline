@@ -14,10 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/oauth2"
 
 	"github.com/karma-git/engineering-community/internal/speech"
 	"github.com/karma-git/engineering-community/internal/store/db"
@@ -26,6 +24,7 @@ import (
 )
 
 type Config struct {
+	TelegramClientID, TelegramSecret                                                string
 	Speech                                                                          speech.SpeechSynthesizer
 	Voices                                                                          map[string]string
 	Translator                                                                      translation.Translator
@@ -44,6 +43,7 @@ func ConfigFromEnv() (Config, error) {
 		PrivacyFile: get("PRIVACY_POLICY_FILE"),
 		Media:       get("MEDIA_DIR"), Issuer: get("OIDC_ISSUER"),
 		ClientID: get("OIDC_CLIENT_ID"), Secret: get("OIDC_CLIENT_SECRET"),
+		TelegramClientID: get("TELEGRAM_CLIENT_ID"), TelegramSecret: get("TELEGRAM_CLIENT_SECRET"),
 		Group: get("OIDC_GROUP"), AdminSubject: get("ADMIN_SUBJECT"),
 		Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
 		Ranking: get("ENABLE_RANKING") == "true", DefaultRole: get("DEFAULT_ROLE"),
@@ -107,16 +107,15 @@ func ConfigFromEnv() (Config, error) {
 	} else if u.Scheme != "https" || !strings.HasPrefix(c.Issuer, "https://") || c.ClientID == "" || c.Secret == "" {
 		return c, errors.New("set HTTPS BASE_URL, OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET")
 	}
-	return c, nil
+	return c, c.validateTelegram()
 }
 
 type server struct {
 	brand publicBrand
 	Config
-	pool     *pgxpool.Pool
-	q        *db.Queries
-	oauth    oauth2.Config
-	verifier *oidc.IDTokenVerifier
+	pool   *pgxpool.Pool
+	q      *db.Queries
+	logins []loginOption
 }
 type object = map[string]any
 type problem struct {
@@ -206,6 +205,9 @@ func fail(w http.ResponseWriter, err error) {
 
 func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error) {
 	s := &server{Config: c, pool: pool, q: db.New(pool)}
+	if err := c.validateTelegram(); err != nil {
+		return nil, err
+	}
 	if c.Public && c.Demo {
 		return nil, errors.New("demo mode cannot be public")
 	}
@@ -229,11 +231,9 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		}
 		mux.HandleFunc("POST /api/demo", s.handle(s.demo, false))
 	} else {
-		if err := s.setupOIDC(ctx); err != nil {
+		if err := s.setupOIDC(ctx, mux); err != nil {
 			return nil, err
 		}
-		mux.HandleFunc("GET /auth/login", s.handle(s.login, false))
-		mux.HandleFunc("GET /auth/callback", s.handle(s.callback, false))
 	}
 	if c.PrivacyFile != "" {
 		policy, err := os.ReadFile(c.PrivacyFile)
@@ -269,7 +269,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 			}
 		}
 		return reply(w, object{
-			"user": user, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public,
+			"user": user, "logins": s.logins, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public,
 			"brand": s.brand, "privacy": s.PrivacyFile != "",
 			"translation": s.Translator != nil, "speech": s.Speech != nil,
 		})

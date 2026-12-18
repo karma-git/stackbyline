@@ -177,3 +177,123 @@ func checkLogin(t *testing.T, public bool) {
 		}
 	}
 }
+
+func TestTelegramConfig(t *testing.T) {
+	for _, c := range []Config{
+		{TelegramClientID: "123", TelegramSecret: "secret"},
+		{Public: true, TelegramClientID: "123"},
+		{Public: true, TelegramSecret: "secret"},
+		{Public: true, TelegramClientID: "123", TelegramSecret: "secret", Group: "staff"},
+		{Public: true, TelegramClientID: "123", TelegramSecret: "secret", Issuer: telegramIssuer},
+		{Issuer: telegramIssuer},
+	} {
+		if c.validateTelegram() == nil {
+			t.Fatalf("accepted invalid Telegram configuration: %+v", c)
+		}
+	}
+}
+
+type telegramTransport func(*http.Request) (*http.Response, error)
+
+func (f telegramTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestTelegramLogin(t *testing.T) {
+	pool := testPool(t)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, object{"issuer": "http://" + r.Host})
+	}))
+	defer primary.Close()
+	var challenge string
+	transport := telegramTransport(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		switch r.URL.String() {
+		case telegramIssuer + "/.well-known/jwks.json":
+			reply(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
+		case telegramIssuer + "/token":
+			id, secret, ok := r.BasicAuth()
+			if !ok || id != "123" || secret != "secret" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != challenge {
+				t.Error("wrong Telegram credentials or PKCE")
+			}
+			claims := object{"iss": telegramIssuer, "aud": "123", "sub": "42", "name": "Real Name", "exp": time.Now().Add(time.Hour).Unix()}
+			switch r.FormValue("code") {
+			case "wrong-aud":
+				claims["aud"] = "other"
+			case "wrong-nonce":
+				claims["nonce"] = "wrong"
+			}
+			signed, e := jwt.Signed(signer).Claims(claims).Serialize()
+			if e != nil {
+				t.Error(e)
+			}
+			reply(w, object{"id_token": signed, "access_token": "test", "token_type": "Bearer"})
+		default:
+			return http.DefaultTransport.RoundTrip(r)
+		}
+		return w.Result(), nil
+	})
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: transport})
+	cfg := Config{Public: true, Media: t.TempDir(), Origin: "https://community.example", Issuer: primary.URL, ClientID: "relay", Secret: "test", TelegramClientID: "123", TelegramSecret: "secret", DefaultRole: "member", AdminSubject: "42"}
+	h, err := New(ctx, cfg, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := client{h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r.WithContext(ctx)) })}
+	for _, path := range []string{"/", "/api/me"} {
+		body := browser.call(t, "GET", path, nil, 200)
+		if !strings.Contains(body, "/auth/telegram/login") || !strings.Contains(body, "/auth/login") || strings.Contains(body, "secret") {
+			t.Fatal("unexpected login options", path)
+		}
+	}
+	for _, code := range []string{"wrong-aud", "wrong-nonce", "first", "again"} {
+		login := browser.send("GET", "/auth/telegram/login", nil).Result()
+		target, e := login.Location()
+		if e != nil {
+			t.Fatal(e)
+		}
+		q := target.Query()
+		challenge = q.Get("code_challenge")
+		if target.Scheme+"://"+target.Host+target.Path != telegramIssuer+"/auth" || q.Get("client_id") != "123" || q.Get("scope") != "openid" || q.Get("redirect_uri") != cfg.Origin+"/auth/telegram/callback" || q.Get("code_challenge_method") != "S256" {
+			t.Fatal(target)
+		}
+		browser.cookie = login.Cookies()[0]
+		params := "?state=" + q.Get("state") + "&code=" + code
+		browser.call(t, "GET", "/auth/callback"+params, nil, 403)
+		callback := "/auth/telegram/callback" + params
+		response := browser.send("GET", callback, nil).Result()
+		browser.call(t, "GET", callback, nil, 403)
+		if strings.HasPrefix(code, "wrong") {
+			if response.StatusCode != 403 {
+				t.Fatal(code, response.StatusCode)
+			}
+			continue
+		}
+		if response.StatusCode != 303 {
+			t.Fatal(response.StatusCode)
+		}
+		browser.cookie = response.Cookies()[1]
+		var me struct {
+			User struct {
+				ID         int
+				Role, Name string
+			}
+		}
+		if err := json.Unmarshal([]byte(browser.call(t, "GET", "/api/me", nil, 200)), &me); err != nil || me.User.ID != 1 || me.User.Role != "member" || !strings.HasPrefix(me.User.Name, "Engineer-") {
+			t.Fatal(me, err)
+		}
+	}
+}
+
+func TestTelegramPrimary(t *testing.T) {
+	s := server{Config: Config{Public: true, Issuer: telegramIssuer, ClientID: "123", Secret: "secret"}}
+	if err := s.setupOIDC(t.Context(), http.NewServeMux()); err != nil || len(s.logins) != 1 || s.logins[0].Path != "/auth/login" || !strings.Contains(s.logins[0].Label, "Telegram") {
+		t.Fatal(s.logins, err)
+	}
+}
