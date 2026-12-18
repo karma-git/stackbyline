@@ -8,7 +8,9 @@
 
 ## Попробовать локально
 
-Понадобятся Docker с Compose v2 и свободный порт 3000.
+Для Linux amd64 доступен [готовый Docker-образ с Compose-файлом](https://github.com/karma-git/stackbyline/releases/latest).
+
+Для сборки из исходников понадобятся Docker с Compose v2 и свободный порт 3000.
 
 ```sh
 docker compose --env-file demo.env up --build -d
