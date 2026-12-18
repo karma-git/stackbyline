@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,10 @@ import (
 )
 
 type Config struct {
+	store                                                                           objectStore
+	MediaQuota, AuthorQuota                                                         int64
+	AssetOrigin                                                                     string
+	BehindTunnel                                                                    bool
 	GoogleClientID, GoogleSecret, GitHubClientID, GitHubSecret, DexMigrationIssuer  string
 	OktaIssuer, OktaClientID, OktaSecret, OktaGroup, OktaAdminSubject               string
 	TelegramClientID, TelegramSecret                                                string
@@ -45,6 +50,28 @@ func ConfigFromEnv() (Config, error) {
 		PrivacyFile: get("PRIVACY_POLICY_FILE"),
 		Media:       get("MEDIA_DIR"), Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
 		Ranking: get("ENABLE_RANKING") == "true", DefaultRole: get("DEFAULT_ROLE"),
+	}
+	var storageErr error
+	c.store, storageErr = loadR2()
+	if storageErr != nil {
+		return c, storageErr
+	}
+	for name, ptr := range map[string]*int64{"MEDIA_QUOTA_BYTES": &c.MediaQuota, "AUTHOR_QUOTA_BYTES": &c.AuthorQuota} {
+		if value := get(name); value != "" {
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || n < 1 {
+				return c, errors.New("invalid " + name)
+			}
+			*ptr = n
+		}
+	}
+	c.BehindTunnel = get("BEHIND_CLOUDFLARE_TUNNEL") == "true"
+	if origin := get("ASSET_ORIGIN"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || strings.ContainsAny(u.Host, ";'\" ") {
+			return c, errors.New("invalid ASSET_ORIGIN")
+		}
+		c.AssetOrigin = origin
 	}
 	if err := c.loadProviders(get); err != nil {
 		return c, err
@@ -112,7 +139,9 @@ func ConfigFromEnv() (Config, error) {
 }
 
 type server struct {
-	brand publicBrand
+	downloads chan struct{}
+	uploads   chan struct{}
+	brand     publicBrand
 	Config
 	pool   *pgxpool.Pool
 	q      *db.Queries
@@ -205,7 +234,7 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error) {
-	s := &server{Config: c, pool: pool, q: db.New(pool), logins: []loginOption{}}
+	s := &server{downloads: make(chan struct{}, 3), uploads: make(chan struct{}, 1), Config: c, pool: pool, q: db.New(pool), logins: []loginOption{}}
 	if err := c.validateProviders(); err != nil {
 		return nil, err
 	}
@@ -315,6 +344,9 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	if err != nil {
 		return nil, errors.New("missing React bundle, run npm --prefix web run build first")
 	}
+	if c.AssetOrigin != "" {
+		index = bytes.ReplaceAll(index, []byte(`="/assets/`), []byte(`="`+c.AssetOrigin+"/assets/"))
+	}
 	index = s.brand.index(index)
 	if c.Public {
 		mux.HandleFunc("GET /{$}", s.handle(s.publicView(index), false))
@@ -327,12 +359,24 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(index)
 	})
+	gate := newTunnelLimits()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
+		if c.BehindTunnel && !gate.allow(r) {
+			w.Header().Set("Retry-After", "10")
+			fail(w, problem{429, "Too many requests. Try again shortly."})
+			return
+		}
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://gravatar.com/avatar/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+		policy := "default-src 'self'; connect-src 'self' https://gravatar.com/avatar/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+		if c.AssetOrigin != "" {
+			policy = strings.Replace(policy, "style-src 'self'", "style-src 'self' "+c.AssetOrigin, 1)
+			policy = strings.Replace(policy, "font-src 'self'", "font-src 'self' "+c.AssetOrigin, 1)
+			policy += "; script-src 'self' " + c.AssetOrigin
+		}
+		w.Header().Set("Content-Security-Policy", policy)
 		mux.ServeHTTP(w, r)
 	}), nil
 }

@@ -13,7 +13,7 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/embed.go web/
 COPY --from=ui /src/web/dist web/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /server ./cmd/server && mkdir /media-data
+RUN CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w" -o /server ./cmd/server && mkdir /media-data
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /server /server

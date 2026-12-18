@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -141,10 +142,15 @@ func (s *server) synthesize(ctx context.Context, tx pgx.Tx, id int64, j job) (st
 	}
 	// Same key after a crash between the atomic rename and database commit.
 	asset := digest(fmt.Sprintf("%d/%d/%d/%s/%s/%s", id, j.Article, j.Version, j.Lang, j.Profile, digest(text)))
-	if err = writeTrack(s.Media, asset, audio); err != nil {
+	if s.store != nil {
+		err = s.store.put(ctx, "audio/"+asset+".mp3", "audio/mpeg", audio)
+	} else {
+		err = writeTrack(s.Media, asset, audio)
+	}
+	if err != nil {
 		return "Audio storage unavailable.", true, nil
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO speech_tracks(job_id,asset) VALUES($1,$2) ON CONFLICT(job_id) DO NOTHING`, id, asset)
+	_, err = tx.Exec(ctx, `INSERT INTO speech_tracks(job_id,asset,in_r2) VALUES($1,$2,$3) ON CONFLICT(job_id) DO NOTHING`, id, asset, s.store != nil)
 	return "", false, err
 }
 
@@ -173,10 +179,11 @@ func (s *server) audio(w http.ResponseWriter, r *http.Request, _ db.User) error 
 		return missing
 	}
 	var lang, profile string
-	err := s.pool.QueryRow(r.Context(), `SELECT j.lang,j.profile FROM speech_tracks t
+	var remote bool
+	err := s.pool.QueryRow(r.Context(), `SELECT j.lang,j.profile,t.in_r2 FROM speech_tracks t
  JOIN editorial_jobs j ON j.id=t.job_id JOIN articles a ON a.id=j.article_id
  WHERE t.asset=$1 AND j.kind='speech' AND j.state='ready' AND a.status='published' AND j.version=a.version
- AND (j.lang='ru' OR (j.lang='en' AND a.english_version=j.version))`, asset).Scan(&lang, &profile)
+ AND (j.lang='ru' OR (j.lang='en' AND a.english_version=j.version))`, asset).Scan(&lang, &profile, &remote)
 	if err != nil {
 		return err
 	}
@@ -185,6 +192,23 @@ func (s *server) audio(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	}
 	w.Header().Set("Content-Type", "audio/mpeg")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-	http.ServeFile(w, r, filepath.Join(s.Media, asset+".mp3"))
+	if remote {
+		select {
+		case s.downloads <- struct{}{}:
+			defer func() { <-s.downloads }()
+		case <-r.Context().Done():
+			return problem{503, "Download busy"}
+		}
+		if s.store == nil {
+			return problem{503, "Audio storage unavailable"}
+		}
+		data, e := s.store.get(r.Context(), "audio/"+asset+".mp3", speech.MaxAudioBytes)
+		if e != nil {
+			return e
+		}
+		http.ServeContent(w, r, asset+".mp3", time.Time{}, bytes.NewReader(data))
+	} else {
+		http.ServeFile(w, r, filepath.Join(s.Media, asset+".mp3"))
+	}
 	return nil
 }
