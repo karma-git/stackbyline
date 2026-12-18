@@ -16,7 +16,9 @@ The hosted demo runs in your browser. Edits live in the current tab and **Accoun
 
 ## Run locally
 
-With Docker and Compose v2 installed, run
+**Linux amd64** · [Download the Docker image and Compose file](https://github.com/karma-git/stackbyline/releases/latest) to try the full app without compiling it.
+
+**From source** · With Docker and Compose v2 installed, run
 
 ```sh
 git clone https://github.com/karma-git/stackbyline.git
