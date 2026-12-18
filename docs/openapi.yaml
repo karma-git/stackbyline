@@ -574,7 +574,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/media:
     post:
-      summary: Upload raw PNG or JPEG up to 5 MiB and 16 MP
+      summary: Authors and admins can upload JPEG, PNG, WebP or AVIF (10 MiB), GIF (20 MiB) or PDF (25 MiB)
       parameters:
       - name: X-Community
         in: header
@@ -600,6 +600,8 @@ paths:
                 properties:
                   url:
                     type: string
+                  mime:
+                    type: string
         default:
           description: Access denied, validation error, version conflict or server
             error
@@ -620,6 +622,10 @@ paths:
         '200':
           description: Success
           content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
             image/*:
               schema:
                 type: string

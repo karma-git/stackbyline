@@ -28,7 +28,7 @@ type saved struct {
 }
 
 var words = regexp.MustCompile("[^a-z0-9]+")
-var embedded = regexp.MustCompile(`<img [^>]*src="/media/([a-f0-9]{64})"`)
+var embedded = regexp.MustCompile(`(?:<img [^>]*src|<a [^>]*href)="/media/([a-f0-9]{64})"`)
 
 func slugify(title string) string {
 	prefix := strings.Trim(words.ReplaceAllString(strings.ToLower(title), "-"), "-")
@@ -174,7 +174,7 @@ func linkAssets(ctx context.Context, tx pgx.Tx, id, uid int64, html string, live
 	for _, m := range embedded.FindAllStringSubmatch(html, -1) {
 		var owner int64
 		if err := tx.QueryRow(ctx, "SELECT owner_id FROM assets WHERE id=$1", m[1]).Scan(&owner); err != nil || owner != uid {
-			return problem{422, "Upload images to your own account before embedding them"}
+			return problem{422, "Upload attachments to your own account before embedding them"}
 		}
 		if live {
 			if _, err := tx.Exec(ctx, "INSERT INTO article_assets VALUES ($1,$2) ON CONFLICT DO NOTHING", id, m[1]); err != nil {

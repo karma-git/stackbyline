@@ -6,7 +6,7 @@ import { EditorView } from "@codemirror/view";
 import {
   Upload,
   Download,
-  ImagePlus,
+  Paperclip,
   Languages,
   Columns2,
   Eye,
@@ -169,8 +169,11 @@ function Form({ initial }: { initial?: Article }) {
     setTags(imported.tags.join(", "));
   }
   async function upload(f: File) {
-    const res = await api<{ url: string }>("media", "POST", f);
-    const value = "![Image](" + res.url + ")";
+    const res = await api<{ url: string; mime: string }>("media", "POST", f);
+    const value =
+      (res.mime === "application/pdf" ? "[Download PDF](" : "![Image](") +
+      res.url +
+      ")";
     const editor = view.current;
     if (editor) editor.dispatch(editor.state.replaceSelection(value));
     else patch({ body: doc.body + "\n" + value });
@@ -321,7 +324,7 @@ function Form({ initial }: { initial?: Article }) {
         <input
           ref={image}
           type="file"
-          accept="image/png,image/jpeg"
+          accept="image/png,image/jpeg,image/gif,image/webp,image/avif,application/pdf"
           hidden
           onChange={(e) => {
             if (e.target.files?.[0])
@@ -330,9 +333,12 @@ function Form({ initial }: { initial?: Article }) {
           }}
         />
         {import.meta.env.MODE !== "showcase" && (
-          <button title="Insert image" onClick={() => image.current?.click()}>
-            <ImagePlus />
-            <span>Image</span>
+          <button
+            title="Attach an image (10 MiB), GIF (20 MiB) or PDF (25 MiB)"
+            onClick={() => image.current?.click()}
+          >
+            <Paperclip />
+            <span>Attach</span>
           </button>
         )}
         <button title="Import Markdown" onClick={() => file.current?.click()}>
