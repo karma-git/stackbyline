@@ -35,7 +35,7 @@ type publicBrand struct {
 }
 
 func (b publicBrand) index(src []byte) []byte {
-	return bytes.Replace(src, []byte("<title>Relay"), []byte(themeHead+"<title>"+html.EscapeString(b.Name)), 1)
+	return bytes.Replace(src, []byte("<title>Stackbyline"), []byte(themeHead+"<title>"+html.EscapeString(b.Name)), 1)
 }
 
 // Decode and re-encode so metadata, trailing bytes and active formats never reach the browser.
@@ -44,7 +44,7 @@ func brandImage(path string) []byte {
 		return nil
 	}
 	warn := func() []byte {
-		log.Print("Invalid branding image: expected local PNG or JPEG up to 1 MiB and 1024 × 1024. Using Relay default.")
+		log.Print("Invalid branding image: expected local PNG or JPEG up to 1 MiB and 1024 × 1024. Using Stackbyline default.")
 		return nil
 	}
 	info, err := os.Stat(path)
@@ -106,16 +106,16 @@ func themeStyles(accent string) string {
 			return themeCSS + fmt.Sprintf(`:root[data-theme="%s"]{--accent:%s;--orange:%s}`, mode, accent, accent)
 		}
 	}
-	log.Print("Invalid or low contrast BRAND_ACCENT. Using Relay defaults.")
+	log.Print("Invalid or low contrast BRAND_ACCENT. Using Stackbyline defaults.")
 	return themeCSS
 }
 func registerBrand(mux *http.ServeMux, c BrandConfig) publicBrand {
-	brand := publicBrand{Name: "Relay"}
+	brand := publicBrand{Name: "Stackbyline"}
 	if name := strings.TrimSpace(c.Name); name != "" {
 		if utf8.ValidString(name) && utf8.RuneCountInString(name) <= 60 && strings.IndexFunc(name, unicode.IsControl) < 0 {
 			brand.Name = name
 		} else {
-			log.Print("Invalid BRAND_NAME. Using Relay.")
+			log.Print("Invalid BRAND_NAME. Using Stackbyline.")
 		}
 	}
 	serve := func(path, mime string, b []byte) {

@@ -17,10 +17,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/karma-git/engineering-community/internal/speech"
-	"github.com/karma-git/engineering-community/internal/store/db"
-	"github.com/karma-git/engineering-community/internal/translation"
-	"github.com/karma-git/engineering-community/web"
+	"github.com/karma-git/stackbyline/internal/speech"
+	"github.com/karma-git/stackbyline/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/translation"
+	"github.com/karma-git/stackbyline/web"
 )
 
 type Config struct {

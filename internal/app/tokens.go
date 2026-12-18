@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/store/db"
 	"net/http"
 	"strings"
 )

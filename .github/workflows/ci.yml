@@ -1,9 +1,14 @@
 name: Test
-on: [push, pull_request]
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   integration:
+    if: >-
+      github.repository == 'karma-git/stackbyline' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'karma-git' &&
+      github.triggering_actor == 'karma-git'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -32,6 +37,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: npm --prefix web run build
+      - run: npm --prefix web run showcase
       - run: go vet ./...
       - run: docker run -d --rm -p 127.0.0.1:35492:4222 nats:2-alpine -js -sd /data
       - run: TEST_NATS_URL=nats://127.0.0.1:35492 go test -race ./...
@@ -54,3 +60,4 @@ jobs:
           trap 'kill "$server" "$fixture"' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/readyz
           npm --prefix web test
+          (cd web && node fixtures/showcase.mjs)

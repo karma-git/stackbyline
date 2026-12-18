@@ -1,4 +1,4 @@
-// Command community reads Markdown from files or stdin and speaks Relay's REST API.
+// Command community reads Markdown from files or stdin and speaks Stackbyline's REST API.
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/karma-git/engineering-community/internal/document"
+	"github.com/karma-git/stackbyline/internal/document"
 )
 
 const usage = `community add [--publish | --export] [--title TITLE] [--description TEXT] [--tags go,db] [FILE.md | - | --body TEXT]

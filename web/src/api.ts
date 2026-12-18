@@ -74,6 +74,10 @@ export async function api<T = unknown>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
+  if (import.meta.env.MODE === "showcase") {
+    const { request } = await import("./showcase");
+    return (await request(path, method, body)) as T;
+  }
   const raw = body instanceof Blob;
   const res = await fetch("/api/" + path, {
     method,

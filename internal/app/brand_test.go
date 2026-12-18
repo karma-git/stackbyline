@@ -26,9 +26,9 @@ func TestBranding(t *testing.T) {
 		name   string
 		custom bool
 	}{
-		{BrandConfig{}, "Relay", false},
+		{BrandConfig{}, "Stackbyline", false},
 		{BrandConfig{Name: "Team & Co", Accent: "#003399", Logo: icon, Favicon: icon}, "Team &amp; Co", true},
-		{BrandConfig{Name: strings.Repeat("x", 61), Accent: "red;}body{", Logo: "https://invalid.example", Favicon: icon + ".missing"}, "Relay", false},
+		{BrandConfig{Name: strings.Repeat("x", 61), Accent: "red;}body{", Logo: "https://invalid.example", Favicon: icon + ".missing"}, "Stackbyline", false},
 	} {
 		cfg.Brand = test.config
 		h, err := New(t.Context(), cfg, pool)
@@ -61,7 +61,7 @@ func TestBranding(t *testing.T) {
 	if themeStyles("#777777") != themeCSS || !strings.Contains(themeStyles("#ffffff"), `[data-theme="dark"]{--accent:#ffffff`) {
 		t.Fatal("contrast fallback")
 	}
-	if strings.Contains(string((publicBrand{Name: "</title><script>"}).index([]byte("<title>Relay"))), "<script>") {
+	if strings.Contains(string((publicBrand{Name: "</title><script>"}).index([]byte("<title>Stackbyline"))), "<script>") {
 		t.Fatal("unsafe title")
 	}
 }

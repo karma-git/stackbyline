@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/store/db"
 )
 
 const imageLimit = 5 << 20

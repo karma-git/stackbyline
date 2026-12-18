@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
+  HashRouter,
   Link,
   NavLink,
   Route,
@@ -63,6 +64,8 @@ import { Tokens } from "./tokens";
 import { Review, Translations } from "./translations";
 import { ThemePicker } from "./theme";
 import "./styles.css";
+const showcase = import.meta.env.MODE === "showcase";
+const Router = showcase ? HashRouter : BrowserRouter;
 const Editor = lazy(() => import("./editor"));
 
 function Brand() {
@@ -177,10 +180,12 @@ function Account() {
             <UserRound />
             My profile
           </Menu.Item>
-          <Menu.Item onSelect={() => navigate("/tokens")}>
-            <KeyRound />
-            API tokens
-          </Menu.Item>
+          {!showcase && (
+            <Menu.Item onSelect={() => navigate("/tokens")}>
+              <KeyRound />
+              API tokens
+            </Menu.Item>
+          )}
           {privacy && (
             <Menu.Item asChild>
               <a href="/privacy">Privacy policy</a>
@@ -216,7 +221,7 @@ function Account() {
             }
           >
             <LogOut />
-            Sign out
+            {showcase ? "Reset demo" : "Sign out"}
           </Menu.Item>
         </Menu.Content>
       </Menu.Portal>
@@ -263,7 +268,11 @@ function Nav({ topics }: { topics: Topic[] }) {
       <div className="private">
         {visible ? <Rss /> : <LockKeyhole />}
         {demo ? (
-          "Local demo"
+          showcase ? (
+            "Browser demo"
+          ) : (
+            "Local demo"
+          )
         ) : visible ? (
           <a href="/feed.xml">Public RSS</a>
         ) : (
@@ -529,6 +538,22 @@ function Workspace() {
     (canTranslate && /^\/translations\/[^/]+\/?$/.test(pathname));
   return (
     <>
+      {showcase && (
+        <div className="demo-strip">
+          <div className="wrap">
+            <span>
+              <b>Interactive demo</b> <span>Changes stay in this tab.</span>
+            </span>
+            <a
+              href="https://github.com/karma-git/stackbyline"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View on GitHub ↗
+            </a>
+          </div>
+        </div>
+      )}
       <Header topics={topics} />
       {wide ? (
         <main className="editor-wrap">
@@ -621,7 +646,7 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  <BrowserRouter>
+  <Router>
     <App />
-  </BrowserRouter>,
+  </Router>,
 );

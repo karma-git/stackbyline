@@ -15,7 +15,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
-	"github.com/karma-git/engineering-community/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/store/db"
 	"golang.org/x/oauth2"
 )
 

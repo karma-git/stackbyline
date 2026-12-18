@@ -1,5 +1,5 @@
 apiVersion: v2
-name: relay
+name: stackbyline
 description: Self-hosted engineering community with external PostgreSQL
 version: 0.1.0
 appVersion: "0.1.0"

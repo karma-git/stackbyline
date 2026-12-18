@@ -1,0 +1,67 @@
+# Stackbyline handbook
+
+[Try the demo](https://stackbyline.andrewhorbach.com/) · [Project home](../README.md) · [Русская версия](../README.ru.md)
+
+## Choose a deployment
+
+| Goal | Configuration |
+| --- | --- |
+| Explore the interface | [Browser demo](https://stackbyline.andrewhorbach.com/). Changes stay in your tab. |
+| Try real drafts, uploads and tokens | [Local Compose demo](../README.md#run-locally). No external services needed. |
+| Start a team blog | Set `DEMO=false` and `PUBLIC_READ=false`. Enable your organization's OIDC provider or Okta. |
+| Publish articles for guests | Use a separate database with `PUBLIC_READ=true`. Set `DEFAULT_ROLE=member` if new users should need approval to publish. |
+
+## Self-host with Compose
+
+1. Clone the repository. Copy `.env.example` to `.env` and restrict file access with `chmod 600 .env`. Set `BASE_URL` to your HTTPS origin with no path. Set a random URL-safe `POSTGRES_PASSWORD`, for example with `openssl rand -hex 32`.
+2. Configure a sign-in provider. For a private installation, restrict access to your organization at the identity provider. A public instance with no enabled providers can serve existing articles but cannot accept new sign-ins.
+3. Run `docker compose up --build -d`. Check `docker compose ps` and `curl -fsS http://127.0.0.1:3000/readyz`. The app migrates the database at startup.
+4. Terminate HTTPS at your reverse proxy. Forward the original origin to the app on loopback. Keep callback query parameters, cookies and authorization headers out of logs. Test allowed and denied sign-ins before inviting people.
+5. Back up PostgreSQL and the media volume together. Rehearse restoring into a separate project. The database remembers the audience and configured issuers. Start a new instance when changing audiences.
+
+### Sign-in settings
+
+Use a full redirect URL consisting of your `BASE_URL` and the callback path. Each flag defaults to `false`. Store the secrets on the server.
+
+| Flag | Client settings | Callback |
+| --- | --- | --- |
+| `ENABLE_OIDC` | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | `/auth/callback` |
+| `ENABLE_OKTA` | `OKTA_ISSUER`, `OKTA_CLIENT_ID`, `OKTA_CLIENT_SECRET` | `/auth/okta/callback` |
+| `ENABLE_GOOGLE` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `/auth/google/callback` |
+| `ENABLE_GITHUB` | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `/auth/github/callback` |
+| `ENABLE_TELEGRAM` | `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` | `/auth/telegram/callback` |
+
+Google, GitHub and Telegram direct login require public mode without group restrictions. Use `OIDC_GROUP` or `OKTA_GROUP` to check the groups claim in the corresponding ID token. Provision the first administrator through the exact `ADMIN_SUBJECT` or `OKTA_ADMIN_SUBJECT` where applicable. Disabling a provider does not revoke existing sessions or tokens.
+
+**Upgrading from Relay** — Set the flags before restarting. Keep `ENABLE_OIDC=true` to retain a broker. Read the [Dex migration instructions](operations.md#переход-с-dex) before switching to direct sign-in. Existing `RELAY_*` environment keys stay compatible.
+
+## Publish from the terminal
+
+Build with Go 1.26.12 or newer using `make cli`. Create a scoped token in the account menu. In Bash, read it without echoing or placing it in shell history.
+
+```bash
+export COMMUNITY_URL=http://localhost:3000
+read -rs -p "Stackbyline token " COMMUNITY_TOKEN
+export COMMUNITY_TOKEN
+bin/community add internal/app/examples/5.md
+unset COMMUNITY_TOKEN
+```
+
+Use a Publish token for this example. The command creates a new draft each time. Use the [versioned update command](authoring.md#обновление-статьи) for subsequent edits.
+
+## Development
+
+Run `make build` with Go, Node.js 24 and npm. Set `TEST_DATABASE_URL` to a disposable PostgreSQL 18 database and run `make test`. For the browser sandbox run `npm --prefix web run showcase`, install Playwright Chromium, then run `(cd web && node fixtures/showcase.mjs)`. The static output is in `web/showcase-dist`.
+
+The test workflow runs manually on main. The owner can dispatch it from [Actions](https://github.com/karma-git/stackbyline/actions). Fork pull requests do not start the test suite.
+
+## Reference
+
+The detailed operator notes are in Russian.
+
+- [Server configuration, access, backup and Helm](operations.md)
+- [Article format and CLI commands](authoring.md)
+- [OpenAPI](openapi.yaml) and [MCP permissions](mcp.md)
+- [Translation, narration and background jobs](jobs.md)
+- [Testing and limitations](verification.md)
+- [Architecture decisions](adr/0001-engineering-community-platform.md)

@@ -10,7 +10,7 @@
       mode === "system" ? (dark.matches ? "dark" : "light") : mode;
     window.dispatchEvent(new Event("relay-theme"));
   }
-  window.setRelayTheme = (value) => {
+  window.setStackbylineTheme = (value) => {
     apply(value);
     try {
       localStorage.setItem(key, mode);
@@ -37,7 +37,7 @@
     const picker = document.querySelector("#public-theme");
     if (!picker) return;
     picker.value = mode;
-    picker.onchange = () => window.setRelayTheme(picker.value);
+    picker.onchange = () => window.setStackbylineTheme(picker.value);
     window.addEventListener("relay-theme", () => {
       picker.value = mode;
     });

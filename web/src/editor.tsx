@@ -329,10 +329,12 @@ function Form({ initial }: { initial?: Article }) {
             e.target.value = "";
           }}
         />
-        <button title="Insert image" onClick={() => image.current?.click()}>
-          <ImagePlus />
-          <span>Image</span>
-        </button>
+        {import.meta.env.MODE !== "showcase" && (
+          <button title="Insert image" onClick={() => image.current?.click()}>
+            <ImagePlus />
+            <span>Image</span>
+          </button>
+        )}
         <button title="Import Markdown" onClick={() => file.current?.click()}>
           <Upload />
           <span>Import</span>

@@ -11,10 +11,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/karma-git/engineering-community/internal/document"
-	"github.com/karma-git/engineering-community/internal/speech"
-	"github.com/karma-git/engineering-community/internal/store/db"
-	"github.com/karma-git/engineering-community/internal/translation"
+	"github.com/karma-git/stackbyline/internal/document"
+	"github.com/karma-git/stackbyline/internal/speech"
+	"github.com/karma-git/stackbyline/internal/store/db"
+	"github.com/karma-git/stackbyline/internal/translation"
 )
 
 type track struct {

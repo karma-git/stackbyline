@@ -1,4 +1,4 @@
-module github.com/karma-git/engineering-community
+module github.com/karma-git/stackbyline
 
 go 1.26.12
 

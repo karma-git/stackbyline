@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("the author can open an MCP draft in the Relay editor", async ({
+test("the author can open an MCP draft in the Stackbyline editor", async ({
   page,
 }) => {
   test.skip(process.env.ENABLE_MCP !== "true", "requires the local MCP pilot");

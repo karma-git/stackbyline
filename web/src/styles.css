@@ -1257,3 +1257,10 @@ textarea.field {
     padding: 0 10px;
   }
 }
+
+.demo-strip { background:var(--ink);color:var(--surface);font-size:13px }
+.demo-strip .wrap { display:flex;align-items:center;justify-content:space-between;padding-block:9px;gap:8px }
+.demo-strip b { margin-right:12px }
+.demo-strip a { font-weight:650;color:inherit }
+.demo-strip a:hover { text-decoration:underline }
+@media (max-width:560px) { .demo-strip span span { display:none } }

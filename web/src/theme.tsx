@@ -10,7 +10,7 @@ const modes = {
 type Mode = keyof typeof modes;
 declare global {
   interface Window {
-    setRelayTheme: (mode: Mode) => void;
+    setStackbylineTheme: (mode: Mode) => void;
   }
 }
 
@@ -47,7 +47,7 @@ export function ThemePicker() {
           <Menu.Label>Theme</Menu.Label>
           <Menu.RadioGroup
             value={mode}
-            onValueChange={(v) => window.setRelayTheme(v as Mode)}
+            onValueChange={(v) => window.setStackbylineTheme(v as Mode)}
           >
             {Object.entries(modes).map(([key, { name, icon: ItemIcon }]) => (
               <Menu.RadioItem key={key} value={key}>

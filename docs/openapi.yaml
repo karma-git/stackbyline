@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Relay API
+  title: Stackbyline API
   version: 0.1.0
   description: Use the OIDC session cookie. Requests that change state need X-Community
     set to 1 and a matching Origin when present. Article read and write operations

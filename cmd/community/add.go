@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/karma-git/engineering-community/internal/document"
+	"github.com/karma-git/stackbyline/internal/document"
 )
 
 func readDocument(path string, in io.Reader) (document.Document, error) {
@@ -45,21 +45,21 @@ func readDocument(path string, in io.Reader) (document.Document, error) {
 func add(args []string, in io.Reader, out io.Writer) error {
 	flags := flag.NewFlagSet("community add", flag.ContinueOnError)
 	publish := flags.Bool("publish", false, "publish immediately instead of creating a private draft")
-	export := flags.Bool("export", false, "write portable Markdown to stdout without contacting Relay")
+	export := flags.Bool("export", false, "write portable Markdown to stdout without contacting Stackbyline")
 	title := flags.String("title", "", "article title (overrides YAML)")
 	description := flags.String("description", "", "short summary (overrides YAML)")
 	tags := flags.String("tags", "", "comma-separated tags (replace YAML tags)")
 	body := flags.String("body", "", "inline Markdown body instead of a file or stdin")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), `Create a new Relay article. The default is a private draft.
+		fmt.Fprintln(flags.Output(), `Create a new Stackbyline article. The default is a private draft.
 
   community add article.md
-  community add --title "First post" --body "Hello, Relay!"
+  community add --title "First post" --body "Hello, Stackbyline!"
   community add --publish --title "Deploy notes" --tags go,infra notes.md
   git log -5 --oneline | community add --title "Recent changes" -
   community add --export --title "Deploy notes" notes.md > article.md
 
-Use a Publish token in COMMUNITY_TOKEN and set COMMUNITY_URL to your Relay server.
+Use a Publish token in COMMUNITY_TOKEN and set COMMUNITY_URL to your Stackbyline server.
 Each remote call creates a new article. Use community publish -slug SLUG -version N FILE.md to update it.`)
 		flags.PrintDefaults()
 	}
@@ -142,7 +142,7 @@ func createArticle(out io.Writer, d document.Document, publish bool) error {
 		URL            string `json:"url"`
 	}
 	if err := json.Unmarshal(result.Bytes(), &saved); err != nil || saved.ID <= 0 || saved.Slug == "" || saved.Version < 1 {
-		return errors.New("unexpected response from Relay. Check COMMUNITY_URL and your articles before retrying")
+		return errors.New("unexpected response from Stackbyline. Check COMMUNITY_URL and your articles before retrying")
 	}
 	path := "/edit/"
 	saved.Status = status

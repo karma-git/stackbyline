@@ -9,7 +9,8 @@ export default defineConfig({
     tailwindcss(),
     {
       name: "embed-placeholder",
-      closeBundle() {
+      writeBundle({ dir }) {
+        if (!dir?.endsWith("/dist")) return;
         writeFileSync("dist/.keep", "\n");
       },
     },
