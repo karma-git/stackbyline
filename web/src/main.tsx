@@ -89,6 +89,7 @@ async function demo(subject: string, destination = "/") {
 }
 function SignIn({ session }: { session: Session }) {
   const { demo: isDemo, privacy } = session;
+  const disabled = !isDemo && !session.logins.length;
   const destination = /^\/(edit|translations)\/[a-z0-9-]+$/.test(
     location.pathname,
   )
@@ -101,13 +102,21 @@ function SignIn({ session }: { session: Session }) {
           <Brand />
           <ThemePicker />
         </div>
-        <h1>{isDemo ? "Explore the demo" : "Welcome back"}</h1>
+        <h1>
+          {isDemo
+            ? "Explore the demo"
+            : disabled
+              ? "Sign-in unavailable"
+              : "Welcome back"}
+        </h1>
         <p>
           {isDemo
             ? "Pick a local account to explore the engineering community."
-            : session.public
-              ? "Sign in to publish articles and join the discussion."
-              : "Sign in with your organization to read and publish engineering articles."}
+            : disabled
+              ? "No sign-in methods are enabled. Contact the site administrator."
+              : session.public
+                ? "Sign in to publish articles and join the discussion."
+                : "Sign in with your organization to read and publish engineering articles."}
         </p>
         {isDemo ? (
           accounts.map(([sub, name, role], i) => (
@@ -124,7 +133,7 @@ function SignIn({ session }: { session: Session }) {
           ))
         ) : (
           <div className="flex flex-col gap-3">
-            {session.logins?.map(({ path, label }) => (
+            {session.logins.map(({ path, label }) => (
               <a
                 key={path}
                 href={

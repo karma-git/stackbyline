@@ -15,7 +15,7 @@ import (
 	"github.com/karma-git/engineering-community/internal/store/db"
 )
 
-// Bind each database to one audience and IdP, including databases restored from backup.
+// Bind each database to one audience and its configured issuers, including databases restored from backup.
 func (s *server) bind(ctx context.Context) error {
 	mode, issuer := "corporate", s.Issuer
 	if s.Demo {
@@ -23,14 +23,28 @@ func (s *server) bind(ctx context.Context) error {
 	} else if s.Public {
 		mode = "public"
 	}
-	if _, err := s.pool.Exec(ctx, "INSERT INTO installation(mode,issuer) VALUES($1,$2) ON CONFLICT DO NOTHING", mode, issuer); err != nil {
+	if s.DexMigrationIssuer != "" {
+		var matches bool
+		if err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM installation WHERE mode='public' AND issuer=$1)", s.DexMigrationIssuer).Scan(&matches); err != nil {
+			return err
+		}
+		if !matches {
+			return errors.New("DEX_MIGRATION_ISSUER does not match the installed public issuer")
+		}
+	}
+	// Pin each configurable issuer on first use. Disabling a provider must
+	// neither erase its binding nor prevent a subsequent restart.
+	result, err := s.pool.Exec(ctx, `INSERT INTO installation(mode,issuer,okta_issuer) VALUES($1,$2,$3)
+ ON CONFLICT (singleton) DO UPDATE SET
+ issuer=COALESCE(NULLIF(installation.issuer,''),excluded.issuer),
+ okta_issuer=COALESCE(NULLIF(installation.okta_issuer,''),excluded.okta_issuer)
+ WHERE installation.mode=excluded.mode
+ AND (installation.issuer='' OR excluded.issuer='' OR installation.issuer=excluded.issuer)
+ AND (installation.okta_issuer='' OR excluded.okta_issuer='' OR installation.okta_issuer=excluded.okta_issuer)`, mode, issuer, s.OktaIssuer)
+	if err != nil {
 		return err
 	}
-	var storedMode, storedIssuer string
-	if err := s.pool.QueryRow(ctx, "SELECT mode,issuer FROM installation").Scan(&storedMode, &storedIssuer); err != nil {
-		return err
-	}
-	if mode != storedMode || issuer != storedIssuer {
+	if result.RowsAffected() != 1 {
 		return errors.New("instance audience or OIDC issuer mismatch: use a dedicated database")
 	}
 	return nil
