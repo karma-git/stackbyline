@@ -124,6 +124,43 @@ func publicOffset(r *http.Request) int64 {
 	}
 	return max(0, min(number(r.URL.Query().Get("offset")), 100000))
 }
+
+// Keep the full set of provider links off article and search pages.
+func (s *server) accessPage(w http.ResponseWriter, r *http.Request, u db.User) error {
+	if u.ID != 0 || len(s.logins) == 0 {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return nil
+	}
+	signup := r.URL.Path == "/sign-up"
+	title, other := "Sign in", "/sign-up"
+	if signup {
+		title, other = "Sign up", "/sign-in"
+	}
+	params := url.Values{}
+	if target := r.URL.Query().Get("return_to"); authorDestination.MatchString(target) {
+		params.Set("return_to", target)
+		other += "?" + params.Encode()
+	}
+	if signup {
+		params.Set("intent", "signup")
+	}
+	type option struct{ Path, Label, Href string }
+	var links []option
+	for _, login := range s.logins {
+		href := login.Path
+		if len(params) != 0 {
+			href += "?" + params.Encode()
+		}
+		links = append(links, option{login.Path, login.Label, href})
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	return publicPage.Execute(w, object{
+		"Title": title, "Brand": s.brand, "Privacy": s.PrivacyFile != "",
+		"Access": true, "Signup": signup, "Other": other, "Logins": links,
+		"Unknown": signup && r.URL.Query().Get("new") == "1",
+	})
+}
+
 func (s *server) publicView(index []byte) endpoint {
 	return func(w http.ResponseWriter, r *http.Request, u db.User) error {
 		if u.ID != 0 {
@@ -135,7 +172,7 @@ func (s *server) publicView(index []byte) endpoint {
 		if err != nil {
 			return err
 		}
-		model := object{"Logins": s.logins, "Privacy": s.PrivacyFile != "", "Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
+		model := object{"CanLogin": len(s.logins) > 0, "Privacy": s.PrivacyFile != "", "Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
 		if r.PathValue("slug") != "" {
 			if len(items) == 0 {
 				return missing

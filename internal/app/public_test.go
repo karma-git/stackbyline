@@ -54,6 +54,10 @@ func TestPublic(t *testing.T) {
 	}
 	for _, path := range []string{"/", "/feed.xml", "/article/" + pub.Slug, "/?q=story"} {
 		w := anon.send("GET", path, nil)
+		if path != "/feed.xml" && (!strings.Contains(w.Body.String(), `href="/sign-in"`) ||
+			!strings.Contains(w.Body.String(), `href="/sign-up"`) || strings.Contains(w.Body.String(), "/auth/login")) {
+			t.Fatalf("wrong guest header on %s", path)
+		}
 		if w.Code != 200 || w.Header().Get("X-Robots-Tag") != "" || !strings.Contains(w.Body.String(), "public-story") || strings.Contains(w.Body.String(), "draft-private") || strings.Contains(w.Body.String(), "<script>") {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
@@ -61,4 +65,41 @@ func TestPublic(t *testing.T) {
 	anon.call(t, "GET", "/article/"+draft.Slug, nil, 404)
 	anon.call(t, "GET", "/api/articles", nil, 401)
 	anon.call(t, "GET", "/api/people", nil, 401)
+}
+
+func TestPublicAccessPages(t *testing.T) {
+	cfg := Config{Public: true, DefaultRole: "member", Origin: "https://example.test", Media: t.TempDir()}
+	pool := testPool(t)
+	makeClient := func() client {
+		t.Helper()
+		h, err := New(t.Context(), cfg, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return client{h, nil}
+	}
+	guest := makeClient()
+	if body := guest.call(t, "GET", "/", nil, 200); strings.Contains(body, "/sign-") {
+		t.Fatal("advertised sign-in without providers")
+	}
+	for _, path := range []string{"/sign-in", "/sign-up"} {
+		guest.call(t, "GET", path, nil, 303)
+	}
+	cfg.GitHubClientID, cfg.GitHubSecret = "fixture", "fixture"
+	guest = makeClient()
+	home := guest.call(t, "GET", "/", nil, 200)
+	if !strings.Contains(home, `href="/sign-in"`) || !strings.Contains(home, `href="/sign-up"`) ||
+		strings.Contains(home, "/auth/github") || strings.Contains(home, `href="/privacy"`) {
+		t.Fatal("incorrect public navigation")
+	}
+	in := guest.send("GET", "/sign-in?return_to=https://outside.example", nil)
+	if in.Code != 200 || !strings.Contains(in.Header().Get("X-Robots-Tag"), "noindex") ||
+		!strings.Contains(in.Body.String(), `href="/auth/github/login"`) || strings.Contains(in.Body.String(), "outside.example") {
+		t.Fatal("unexpected sign-in response")
+	}
+	up := guest.call(t, "GET", "/sign-up?return_to=/edit/draft", nil, 200)
+	if !strings.Contains(up, `href="/auth/github/login?intent=signup&amp;return_to=%2Fedit%2Fdraft"`) ||
+		!strings.Contains(up, `href="/sign-in?return_to=%2Fedit%2Fdraft"`) || strings.Contains(up, "Continue with Google") {
+		t.Fatal("wrong sign-up links")
+	}
 }
