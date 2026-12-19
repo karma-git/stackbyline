@@ -37,17 +37,18 @@ func (s *server) review(w http.ResponseWriter, r *http.Request, u db.User) error
 	}
 	var raw json.RawMessage
 	var source revision
+	var html string
 	err := s.pool.QueryRow(r.Context(), `SELECT json_build_object('slug',a.slug,'version',r.version,
  'status',CASE WHEN a.pending_version IS NULL THEN a.status ELSE 'revision' END,
  'state',CASE WHEN a.english_version=r.version THEN 'published' ELSE coalesce(j.state,'none') END,
  'error',j.error,'english',CASE WHEN e.version IS NOT NULL THEN json_build_object(
- 'title',e.title,'description',e.description,'html',e.body_html) END),r.document`+currentTranslation+` AND a.slug=$2`, u.ID, r.PathValue("slug")).Scan(&raw, &source)
+ 'title',e.title,'description',e.description,'html',e.body_html) END),r.document,
+ CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END`+currentTranslation+` AND a.slug=$2`, u.ID, r.PathValue("slug")).Scan(&raw, &source, &html)
 	if err != nil {
 		return err
 	}
-	var html string
 	if source.Git != nil {
-		html, err = s.gitHTML(r.Context(), source.Git)
+		err = s.checkGitHTML(source.Git, html != "")
 	} else {
 		html, err = document.Render(source.Body)
 	}
@@ -79,9 +80,11 @@ func (s *server) changeTranslation(approve bool) endpoint {
 			var id int64
 			var version int
 			var d revision
-			err := tx.QueryRow(ctx, `SELECT a.id,r.version,r.document FROM articles a
+			var html string
+			err := tx.QueryRow(ctx, `SELECT a.id,r.version,r.document,
+ CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END FROM articles a
  JOIN article_revisions r ON r.article_id=a.id AND r.version=coalesce(a.pending_version,a.version)
- WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived' FOR UPDATE OF a`, u.ID, r.PathValue("slug")).Scan(&id, &version, &d)
+ WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived' FOR UPDATE OF a`, u.ID, r.PathValue("slug")).Scan(&id, &version, &d, &html)
 			if err != nil {
 				return err
 			}
@@ -89,8 +92,8 @@ func (s *server) changeTranslation(approve bool) endpoint {
 				return conflict
 			}
 			if d.Git != nil {
-				if s.connection(d.Git) == nil {
-					return gitUnavailable
+				if err := s.checkGitHTML(d.Git, html != ""); err != nil {
+					return err
 				}
 			} else if err = d.Normalize(true); err != nil {
 				return problem{422, err.Error()}
@@ -106,14 +109,11 @@ func (s *server) changeTranslation(approve bool) endpoint {
 				return enqueue(ctx, tx, translationJob(id, version))
 			}
 			// A single commit either promotes both reviewed versions or changes nothing.
-			var html string
-			if d.Git != nil {
-				html, err = s.gitHTML(ctx, d.Git)
-			} else {
+			if d.Git == nil {
 				html, err = document.Render(d.Body)
-			}
-			if err != nil {
-				return err
+				if err != nil {
+					return err
+				}
 			}
 			var enHTML string
 			err = tx.QueryRow(ctx, `SELECT body_html FROM translations WHERE article_id=$1 AND version=$2`, id, version).Scan(&enHTML)

@@ -449,6 +449,7 @@ paths:
     get:
       tags: [Articles]
       summary: Read a published article or own draft
+      description: Git articles serve sanitized HTML stored at publication. Reading the article does not contact the Git provider.
       security:
       - session: []
       - token: []
@@ -469,6 +470,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Article'
+        '503': {description: Git connection disabled or published HTML missing after an upgrade}
         default:
           description: Access denied, validation error, version conflict or server
             error
@@ -514,6 +516,7 @@ paths:
     get:
       tags: [Articles]
       summary: Download Markdown and X-Article-Version header
+      description: Exporting a Git original requires access to the file at its published commit.
       security:
       - session: []
       - token: []

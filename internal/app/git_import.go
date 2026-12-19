@@ -14,6 +14,15 @@ import (
 
 const lastImport = `SELECT sha,article_id FROM git_imports WHERE source=$1 AND path=$2 ORDER BY seq DESC LIMIT 1`
 
+func renderGitHTML(body string) (string, error) {
+	html, err := document.Render(body)
+	if err == nil && strings.TrimSpace(html) == "" {
+		// Empty HTML is reserved for articles imported before migration 012.
+		return "", problem{422, "Markdown produced no publishable HTML"}
+	}
+	return html, err
+}
+
 func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha string, result *importResult) error {
 	file := result.Path
 	source := c.Source()
@@ -61,7 +70,7 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha 
 	if err != nil {
 		return problem{422, err.Error()}
 	}
-	html, err := document.Render(d.Body)
+	html, err := renderGitHTML(d.Body)
 	if err != nil {
 		return err
 	}
@@ -124,7 +133,7 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha 
 	return err
 }
 
-// Keep the same weights as index_article. Only a derived tsvector is persisted.
+// Match index_article's weights without storing the original Markdown.
 const gitIndex = `setweight(to_tsvector('simple',$2),'A') ||
  setweight(to_tsvector('simple',array_to_string($4::text[],' ')),'A') ||
  setweight(to_tsvector('simple',$3),'B') || setweight(to_tsvector('simple',$6),'C')`
@@ -140,14 +149,14 @@ func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *save
 			return problem{422, "filename produces a slug longer than 80 characters"}
 		}
 		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,status,published_at)
-   VALUES($1,$2,$3,$4,$5,'','',`+gitIndex+`,$7,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
-			uid, d.Title, d.Description, d.Tags, ref, d.Body, slug).Scan(&out.ID, &out.Slug, &out.Version)
+   VALUES($1,$2,$3,$4,$5,'',$7,`+gitIndex+`,$8,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
+			uid, d.Title, d.Description, d.Tags, ref, d.Body, html, slug).Scan(&out.ID, &out.Slug, &out.Version)
 		if err == pgx.ErrNoRows {
 			return problem{409, "article address already taken"}
 		}
 	} else {
-		err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,git_source=$5,search=`+gitIndex+`,
-   version=version+1,updated_at=now() WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body).Scan(&out.Version)
+		err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,git_source=$5,body_html=$7,search=`+gitIndex+`,
+   version=version+1,updated_at=now() WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body, html).Scan(&out.Version)
 	}
 	if err != nil {
 		return err

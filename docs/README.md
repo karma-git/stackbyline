@@ -39,7 +39,7 @@ Google, GitHub and Telegram direct login require public mode without group restr
 
 ## Publish from GitHub or GitLab
 
-[Connect a repository](git-publishing.md) to publish Markdown after a PR or MR merges. Existing editor and CLI articles stay in SQL. Git originals are pinned to a commit and use an in-memory or Redis HTML cache.
+[Connect a repository](git-publishing.md) to publish Markdown after a PR or MR merges. Existing editor and CLI articles stay in SQL. Git originals are pinned to a commit. Stackbyline saves the sanitized HTML in PostgreSQL at publication, so reading an article works even when the provider is offline.
 
 ## Explore the REST API
 

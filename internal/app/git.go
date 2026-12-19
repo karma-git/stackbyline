@@ -7,11 +7,9 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/karma-git/stackbyline/internal/articlecache"
 	"github.com/karma-git/stackbyline/internal/document"
 	"github.com/karma-git/stackbyline/internal/gitpublish"
 	"github.com/karma-git/stackbyline/internal/store/db"
@@ -24,7 +22,6 @@ type gitConnection struct {
 
 type gitPublishing struct {
 	connections map[string]*gitConnection
-	cache       *articlecache.Cache
 }
 
 func (c *Config) loadGit() error {
@@ -58,31 +55,8 @@ func (c *Config) loadGit() error {
 	if c.Demo {
 		return errors.New("Git publishing is disabled in passwordless demo mode")
 	}
-	cache := articlecache.Config{Provider: os.Getenv("GIT_CACHE_PROVIDER"), RedisURL: os.Getenv("GIT_CACHE_REDIS_URL"), Namespace: c.Origin}
-	var err error
-	if ttl := os.Getenv("GIT_CACHE_TTL"); ttl != "" {
-		cache.TTL, err = time.ParseDuration(ttl)
-		if err != nil || cache.TTL < time.Second {
-			return errors.New("invalid GIT_CACHE_TTL")
-		}
-	}
-	if budget := os.Getenv("GIT_CACHE_BYTES"); budget != "" {
-		cache.MaxBytes, err = strconv.Atoi(budget)
-		if err != nil || cache.MaxBytes < 1 {
-			return errors.New("invalid GIT_CACHE_BYTES")
-		}
-	}
-	g.cache, err = articlecache.New(cache)
-	if err == nil {
-		c.git = g
-	}
-	return err
-}
-
-func (c Config) Close() {
-	if c.git != nil {
-		_ = c.git.cache.Close()
-	}
+	c.git = g
+	return nil
 }
 
 type gitRef struct {
@@ -134,14 +108,13 @@ func docHash(d document.Document) string {
 	return digest(string(data))
 }
 
-func (s *server) gitHTML(ctx context.Context, ref *gitRef) (string, error) {
-	if s.connection(ref) == nil {
-		return "", gitUnavailable
+// An explicitly disabled source stays inaccessible even when its HTML exists.
+// Only the offline backfill may recover a missing pre-migration snapshot.
+func (s *server) checkGitHTML(ref *gitRef, ready bool) error {
+	if ref != nil && (!ready || s.connection(ref) == nil) {
+		return gitUnavailable
 	}
-	src := articlecache.Source{Repository: ref.Source, Path: ref.Path, Commit: ref.SHA, Language: ref.Language}
-	return s.git.cache.HTML(ctx, src, func(ctx context.Context, _ articlecache.Source) (string, error) {
-		return s.gitBody(ctx, ref)
-	})
+	return nil
 }
 
 func (s *server) gitHook(w http.ResponseWriter, r *http.Request) {

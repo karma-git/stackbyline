@@ -349,31 +349,23 @@ func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) erro
 	}
 	var data json.RawMessage
 	var ref *gitRef
-	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item),src.git_source FROM (SELECT `+columns+`,a.title,a.description,
+	var ready bool
+	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item),a.git_source,octet_length(a.body_html)>0
+ FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+`
+ CROSS JOIN LATERAL (SELECT `+columns+`,a.title,a.description,a.git_source IS NOT NULL git,
  CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
  'title',e.title,'description',e.description,'html',e.body_html) END english,
  a.body_html html,a.body_md body, EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following,
  COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_id',c.author_id,'name',p.name,
  'avatar',(SELECT path FROM avatars WHERE user_id=p.id),
  'body',c.body,'at',c.created_at) ORDER BY c.id) FROM comments c JOIN users p ON c.author_id=p.id
- WHERE c.article_id=a.id AND NOT hidden),'[]') discussion
- FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE a.slug=$2
- AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))) item JOIN articles src ON src.id=item.id`, u.ID, r.PathValue("slug")).Scan(&data, &ref)
+ WHERE c.article_id=a.id AND NOT hidden),'[]') discussion) item
+ WHERE a.slug=$2 AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))`, u.ID, r.PathValue("slug")).Scan(&data, &ref, &ready)
 	if err != nil {
 		return err
 	}
-	if ref != nil {
-		html, err := s.gitHTML(r.Context(), ref)
-		if err != nil {
-			return err
-		}
-		var item map[string]json.RawMessage
-		if err = json.Unmarshal(data, &item); err != nil {
-			return err
-		}
-		item["html"], _ = json.Marshal(html)
-		item["git"] = json.RawMessage("true")
-		return reply(w, item)
+	if err := s.checkGitHTML(ref, ready); err != nil {
+		return err
 	}
 	return reply(w, data)
 }

@@ -7,19 +7,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/karma-git/stackbyline/internal/articlecache"
 	"github.com/karma-git/stackbyline/internal/gitpublish"
 )
 
 type fakeGit struct {
-	merge   gitpublish.Merge
-	files   map[string]string
-	base    string
-	offline bool
+	merge      gitpublish.Merge
+	files      map[string]string
+	base       string
+	offline    bool
+	beforeRead func()
 }
 
 func (g *fakeGit) Event(http.Header, []byte) (int64, error)                { return 12, nil }
@@ -27,6 +26,9 @@ func (g *fakeGit) Merged(context.Context, int64) (gitpublish.Merge, error) { ret
 func (g *fakeGit) Read(_ context.Context, sha, file string) ([]byte, error) {
 	if g.offline {
 		return nil, errors.New("offline")
+	}
+	if g.beforeRead != nil {
+		g.beforeRead()
 	}
 	return []byte(g.files[sha+file]), nil
 }
@@ -38,30 +40,16 @@ func (g *fakeGit) Base(_ context.Context, previous, _ string) (string, error) {
 }
 
 func TestGitPublication(t *testing.T) {
-	t.Run("memory", func(t *testing.T) { exerciseGitPublication(t, "memory") })
-	t.Run("redis", func(t *testing.T) {
-		if os.Getenv("TEST_REDIS_URL") == "" {
-			t.Skip("set TEST_REDIS_URL for Redis integration")
-		}
-		exerciseGitPublication(t, "redis")
-	})
-}
-func exerciseGitPublication(t *testing.T, provider string) {
 	ctx := t.Context()
 	pool := testPool(t)
 	tr := &fakeTranslator{}
-	cache, err := articlecache.New(articlecache.Config{Provider: provider, Namespace: token(), RedisURL: os.Getenv("TEST_REDIS_URL")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cache.Close()
 	sha := strings.Repeat("a", 40)
 	path := "articles/pools.md"
 	other := "articles/second.md"
 	doc := "---\ntitle: Пулы\ntags: [go]\n---\nПроверка **pooltuning**"
 	g := &fakeGit{merge: gitpublish.Merge{SHA: sha, Files: []gitpublish.File{{Path: path}, {Path: other}, {Path: "other/ignored.md"}, {Path: "articles/moved.md", Previous: "articles/old.md"}, {Path: "articles/deleted.md", Removed: true}}}, files: map[string]string{sha + path: doc, sha + other: "---\ntitle: Second\n---\nEnglish"}}
 	conn := &gitConnection{gitpublish.Config{ID: "blog", Project: 42, Provider: "github", Directory: "articles", Author: 2}, g}
-	cfg := Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir(), Translator: tr, git: &gitPublishing{map[string]*gitConnection{"blog": conn}, cache}}
+	cfg := Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir(), Translator: tr, git: &gitPublishing{connections: map[string]*gitConnection{"blog": conn}}}
 	h, err := New(ctx, cfg, pool)
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +72,8 @@ func exerciseGitPublication(t *testing.T, provider string) {
 	detail := reader.call(t, "GET", api, nil, 200)
 	mustContain(t, detail, "pooltuning", true)
 	mustContain(t, detail, `"git":true`, true)
+	mustContain(t, detail, path, false)
+	mustContain(t, detail, sha, false)
 	var a saved
 	if json.Unmarshal([]byte(detail), &a) != nil || a.ID == 0 {
 		t.Fatal(detail)
@@ -97,7 +87,7 @@ func exerciseGitPublication(t *testing.T, provider string) {
 	g.offline = true
 	reader.call(t, "GET", api, nil, 200)
 	reader.call(t, "GET", api+"/export", nil, 503)
-	reader.call(t, "GET", "/api/articles/second", nil, 503)
+	mustContain(t, reader.call(t, "GET", "/api/articles/second", nil, 200), "English", true)
 	req := httptest.NewRequest("GET", "/article/pools", nil)
 	req.SetPathValue("slug", "pools")
 	posts, err := s.published(req)
@@ -113,13 +103,15 @@ func exerciseGitPublication(t *testing.T, provider string) {
 	if tr.calls != 1 {
 		t.Fatal(tr.calls)
 	}
-	owner.call(t, "GET", api+"/translation", nil, 200)
+	g.offline = true
+	mustContain(t, owner.call(t, "GET", api+"/translation", nil, 200), "pooltuning", true)
 	owner.call(t, "POST", api+"/translation/approve", object{"version": 1}, 200)
 	mustContain(t, reader.call(t, "GET", api+"/export?lang=en", nil, 200), "Translated", true)
-	var copies int
-	err = pool.QueryRow(ctx, `SELECT count(*) FROM articles a JOIN article_revisions r ON r.article_id=a.id WHERE a.git_source IS NOT NULL AND (a.body_md<>'' OR a.body_html<>'' OR r.document?'body')`).Scan(&copies)
-	if err != nil || copies != 0 {
-		t.Fatal(copies, err)
+	g.offline = false
+	var invalid int
+	err = pool.QueryRow(ctx, `SELECT count(*) FROM articles a JOIN article_revisions r ON r.article_id=a.id WHERE a.git_source IS NOT NULL AND (a.body_md<>'' OR a.body_html='' OR r.document?'body' OR r.document?'html')`).Scan(&invalid)
+	if err != nil || invalid != 0 {
+		t.Fatal(invalid, err)
 	}
 
 	next := strings.Repeat("b", 40)
@@ -134,7 +126,10 @@ func exerciseGitPublication(t *testing.T, provider string) {
 	mustContain(t, hook(), "divergent", true)
 	g.base = ""
 	mustContain(t, hook(), `"version":2`, true)
+	g.offline = true
 	detail = reader.call(t, "GET", api, nil, 200)
+	g.offline = false
+	mustContain(t, detail, "pooltuning", false)
 	for _, want := range []string{"newmarker", "still here", `"stale":true`} {
 		mustContain(t, detail, want, true)
 	}
@@ -144,6 +139,14 @@ func exerciseGitPublication(t *testing.T, provider string) {
 		t.Fatal("expected one translation per version", tr.calls)
 	}
 	g.merge.SHA = strings.Repeat("d", 40)
+	g.files[g.merge.SHA+path] = "---\ntitle: Empty\n---\n[ref]: https://example.test/"
+	mustContain(t, hook(), "no publishable HTML", true)
+	g.files[g.merge.SHA+path] = doc + " ![x](/media/" + strings.Repeat("a", 64) + ")"
+	mustContain(t, hook(), "Upload attachments", true)
+	// Even a failure after writing the new HTML must leave the published row intact.
+	detail = reader.call(t, "GET", api, nil, 200)
+	mustContain(t, detail, "newmarker", true)
+	mustContain(t, reader.call(t, "GET", "/api/articles?q=newmarker", nil, 200), "pools", true)
 	g.files[g.merge.SHA+path] = doc
 	if _, err = pool.Exec(ctx, "UPDATE users SET role='member' WHERE id=2"); err != nil {
 		t.Fatal(err)
@@ -173,25 +176,86 @@ func exerciseGitPublication(t *testing.T, provider string) {
 	reader.call(t, "GET", "/api/articles/retry", nil, 200)
 }
 
+func TestBackfillGitHTML(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	var uid int64
+	if err := pool.QueryRow(ctx, "INSERT INTO users(name,role) VALUES('Writer','author') RETURNING id").Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	const file = "articles/legacy.md"
+	sha, next := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	const doc = "---\ntitle: Legacy\n---\n**original**"
+	g := &fakeGit{files: map[string]string{sha + file: doc, next + file: strings.Replace(doc, "original", "updated", 1)}}
+	c := &gitConnection{gitpublish.Config{ID: "blog", Project: 42, Provider: "gitlab", Directory: "articles", Author: uid}, g}
+	cfg := Config{Public: true, DefaultRole: "member", Origin: "https://site.test", Media: t.TempDir(), git: &gitPublishing{connections: map[string]*gitConnection{"blog": c}}}
+	s := &server{Config: cfg, pool: pool}
+	if err := s.importFile(ctx, c, 1, sha, &importResult{Path: file}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate data written with 011, before HTML was persisted.
+	clearHTML := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, "UPDATE articles SET body_html='' WHERE slug='legacy'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clearHTML()
+	g.beforeRead = func() { t.Fatal("unexpected Git read") }
+	h, err := New(ctx, cfg, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := client{h, nil}
+	guest.call(t, "GET", "/article/legacy", nil, 503)
+	g.beforeRead = nil
+	g.files[sha+file] = doc + " tampered"
+	if err := BackfillGitHTML(ctx, cfg, pool); err == nil {
+		t.Fatal("expected document hash mismatch")
+	}
+	guest.call(t, "GET", "/article/legacy", nil, 503)
+	g.files[sha+file] = doc
+	backfill := func() {
+		t.Helper()
+		if err := BackfillGitHTML(ctx, cfg, pool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backfill()
+	g.beforeRead = func() { t.Fatal("unexpected Git read on repeat") }
+	backfill()
+	mustContain(t, guest.call(t, "GET", "/article/legacy", nil, 200), "<strong>original</strong>", true)
+
+	// Deliver a second merge while the command is still fetching version 1.
+	clearHTML()
+	g.beforeRead = func() {
+		g.beforeRead = nil
+		if pool.Stat().AcquiredConns() != 0 {
+			t.Fatal("holding a DB connection during a Git read")
+		}
+		if err := s.importFile(ctx, c, 2, next, &importResult{Path: file}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backfill()
+	mustContain(t, guest.call(t, "GET", "/article/legacy", nil, 200), "<strong>updated</strong>", true)
+	var version, revisions int
+	if err := pool.QueryRow(ctx, "SELECT version,(SELECT count(*) FROM article_revisions) FROM articles WHERE slug='legacy'").Scan(&version, &revisions); err != nil || version != 2 || revisions != 2 {
+		t.Fatal(version, revisions, err)
+	}
+}
+
 func TestGitConfig(t *testing.T) {
 	cfg := Config{Origin: "https://site.test"}
 	t.Setenv("GIT_CONNECTIONS", "")
-	t.Setenv("GIT_CACHE_PROVIDER", "unknown")
 	if err := cfg.loadGit(); err != nil || cfg.git != nil {
 		t.Fatal("Git must be optional")
 	}
 	setting := `{"id":"test","provider":"gitlab","project":42,"branch":"main","directory":"articles","author":2,"token":"test","secret":"synthetic-test-secret"}`
 	t.Setenv("GIT_CONNECTIONS", "["+setting+"]")
-	if cfg.loadGit() == nil {
-		t.Fatal("unknown provider")
-	}
-	t.Setenv("GIT_CACHE_PROVIDER", "memory")
-	t.Setenv("GIT_CACHE_BYTES", "1024")
-	t.Setenv("GIT_CACHE_TTL", "2m")
 	if err := cfg.loadGit(); err != nil {
 		t.Fatal(err)
 	}
-	defer cfg.Close()
 	if cfg.git.connections["test"] == nil {
 		t.Fatal("missing connection")
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log"
 	"net/http"
 	"os"
@@ -16,13 +17,14 @@ import (
 )
 
 func main() {
+	backfill := flag.Bool("backfill-git-html", false, "restore missing published Git HTML from pinned commits and exit")
+	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	cfg, err := app.ConfigFromEnv()
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer cfg.Close()
 	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
@@ -30,6 +32,12 @@ func main() {
 	defer pool.Close()
 	if err = store.Migrate(ctx, pool); err != nil {
 		log.Fatal(err)
+	}
+	if *backfill {
+		if err = app.BackfillGitHTML(ctx, cfg, pool); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	h, err := app.New(ctx, cfg, pool)
 	if err != nil {
