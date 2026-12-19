@@ -48,7 +48,7 @@ The command returns an editor link to a private draft. Add `--publish` to publis
 | Readers | Full-text search, topic feeds, bookmarks, article discussions and author profiles |
 | Teams | Private access through OIDC or Okta, group checks, moderation and an audit log |
 | Public blogs | Server-rendered articles, RSS, Google, GitHub and Telegram sign-in |
-| Editors and tools | CLI, [REST API](docs/openapi.yaml), optional [MCP tools](docs/mcp.md) for search and drafting |
+| Editors and tools | CLI, [Swagger UI](docs/README.md#explore-the-rest-api) at `/docs`, [OpenAPI](docs/openapi.yaml), optional [MCP tools](docs/mcp.md) for search and drafting |
 
 A Go server embeds the React frontend. PostgreSQL handles storage and search. Uploaded media lives on a separate volume. Translation and narration are optional and require NATS JetStream. All sign-in providers and model integrations are off by default.
 

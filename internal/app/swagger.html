@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API reference · {{.Name}}</title>
+  <link rel="icon" href="/brand/favicon">
+  <script src="/brand/theme.js"></script>
+  <link rel="stylesheet" href="/brand/theme.css">
+  <link rel="stylesheet" href="/docs/swagger-ui.css">
+  <link rel="stylesheet" href="/docs/swagger.css">
+  <script defer src="/docs/swagger-ui-bundle.js"></script>
+  <script defer src="/docs/swagger.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      {{if .Logo}}<img alt="" width="26" height="26" src="{{.Logo}}">
+      {{else}}<svg width="26" height="26" aria-hidden="true" viewBox="0 0 32 32" fill="var(--orange)"><path d="M1 12 13 2h10L11 12zM1 24 24 5h7v5L8 29H1zM15 29l16-13v8l-6 5z"/></svg>{{end}}
+      <span>{{.Name}}</span>
+    </a>
+    <a class="download" href="/openapi.yaml" download="openapi.yaml">
+      <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+      OpenAPI YAML
+    </a>
+  </header>
+  <main id="swagger-ui">
+    <noscript>Enable JavaScript for Swagger UI or download the OpenAPI definition above.</noscript>
+  </main>
+</body>
+</html>

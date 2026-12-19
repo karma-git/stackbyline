@@ -1,5 +1,6 @@
 {
   "private": true,
+  "scarfSettings": { "enabled": false },
   "name": "community-web",
   "type": "module",
   "scripts": {
@@ -36,6 +37,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "markdown-it": "^15.1.0",
     "prettier": "^3.10.3",
+    "swagger-ui-dist": "5.36.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
