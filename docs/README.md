@@ -37,6 +37,12 @@ Google, GitHub and Telegram direct login require public mode without group restr
 
 **Upgrading from Relay** — Set the flags before restarting. Keep `ENABLE_OIDC=true` to retain a broker. Read the [Dex migration instructions](operations.md#переход-с-dex) before switching to direct sign-in. Existing `RELAY_*` environment keys stay compatible.
 
+## Explore the REST API
+
+Open **API docs** in the footer or account menu, or go to `/docs`. Download the specification at `/openapi.yaml`. The app serves Swagger UI locally. Public sites and the local demo allow anonymous access to the reference. Private installations require a session.
+
+Use **Try it out** on `GET /api/me` to check your session. Only GET operations can run in the browser. The API still checks permissions on every request. Use a scoped bearer token for supported article operations or sign in normally for cookie authentication. Optional routes depend on the enabled features.
+
 ## Publish from the terminal
 
 Build with Go 1.26.12 or newer using `make cli`. Create a scoped token in the account menu. In Bash, read it without echoing or placing it in shell history.

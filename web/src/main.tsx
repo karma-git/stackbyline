@@ -17,6 +17,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowRight,
   Bookmark,
+  BookOpen,
   Check,
   ChevronDown,
   Clock3,
@@ -193,6 +194,14 @@ function Account() {
             <Menu.Item onSelect={() => navigate("/tokens")}>
               <KeyRound />
               API tokens
+            </Menu.Item>
+          )}
+          {!showcase && (
+            <Menu.Item asChild>
+              <a href="/docs">
+                <BookOpen />
+                API docs
+              </a>
             </Menu.Item>
           )}
           {privacy && (

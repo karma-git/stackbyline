@@ -3,6 +3,7 @@ WORKDIR /src/web
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
+COPY docs/openapi.yaml /src/docs/openapi.yaml
 RUN npm run build
 
 FROM golang:1.26-bookworm AS build

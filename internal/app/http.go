@@ -335,6 +335,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	mux.HandleFunc("GET /auth/", http.NotFound)
 	mux.HandleFunc("GET /api/", http.NotFound)
 	files := web.Files()
+	s.registerDocs(mux, files)
 	assets := http.FileServerFS(files)
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public,max-age=31536000,immutable")
