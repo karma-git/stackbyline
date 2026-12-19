@@ -261,14 +261,18 @@ func TestTelegramLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser := client{h: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r.WithContext(ctx)) })}
-	for _, path := range []string{"/", "/api/me"} {
+	for _, path := range []string{"/sign-in", "/sign-up", "/api/me"} {
 		body := browser.call(t, "GET", path, nil, 200)
 		if !strings.Contains(body, "/auth/telegram/login") || !strings.Contains(body, "/auth/login") || strings.Contains(body, "secret") {
 			t.Fatal("unexpected login options", path)
 		}
 	}
 	for _, code := range []string{"wrong-aud", "wrong-nonce", "first", "again"} {
-		login := browser.send("GET", "/auth/telegram/login", nil).Result()
+		path := "/auth/telegram/login"
+		if code == "first" {
+			path += "?intent=signup"
+		}
+		login := browser.send("GET", path, nil).Result()
 		target, e := login.Location()
 		if e != nil {
 			t.Fatal(e)
@@ -378,7 +382,7 @@ func TestProvidersDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	guest.h = h
-	if body := guest.call(t, "GET", "/", nil, 200); !strings.Contains(body, `href="/auth/okta/login"`) || strings.Contains(body, `href="/auth/login"`) {
+	if body := guest.call(t, "GET", "/sign-in", nil, 200); !strings.Contains(body, `href="/auth/okta/login"`) || strings.Contains(body, `href="/auth/login"`) {
 		t.Fatal("wrong providers")
 	}
 	cfg.OktaIssuer = ""

@@ -349,6 +349,8 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	}
 	index = s.brand.index(index)
 	if c.Public {
+		mux.HandleFunc("GET /sign-in", s.handle(s.accessPage, false))
+		mux.HandleFunc("GET /sign-up", s.handle(s.accessPage, false))
 		mux.HandleFunc("GET /{$}", s.handle(s.publicView(index), false))
 		mux.HandleFunc("GET /article/{slug}", s.handle(s.publicView(index), false))
 		mux.HandleFunc("GET /feed.xml", s.handle(s.rss, false))

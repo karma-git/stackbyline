@@ -98,6 +98,17 @@ function SignIn({ session }: { session: Session }) {
   )
     ? location.pathname
     : "/";
+  const publicLogin = session.public && !isDemo && !disabled;
+  useEffect(() => {
+    if (publicLogin) {
+      const query =
+        destination === "/"
+          ? ""
+          : "?return_to=" + encodeURIComponent(destination);
+      location.replace("/sign-in" + query);
+    }
+  }, [publicLogin, destination]);
+  if (publicLogin) return null;
   return (
     <main className="signin">
       <div className="card">
@@ -117,9 +128,7 @@ function SignIn({ session }: { session: Session }) {
             ? "Pick a local account to explore the engineering community."
             : disabled
               ? "No sign-in methods are enabled. Contact the site administrator."
-              : session.public
-                ? "Sign in to publish articles and join the discussion."
-                : "Sign in with your organization to read and publish engineering articles."}
+              : "Sign in with your organization to read and publish engineering articles."}
         </p>
         {isDemo ? (
           accounts.map(([sub, name, role], i) => (

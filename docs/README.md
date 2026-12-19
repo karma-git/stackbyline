@@ -21,6 +21,8 @@
 
 ### Sign-in settings
 
+Public sites with `DEFAULT_ROLE=member` use `/sign-in` for existing accounts and `/sign-up` for registration. Unknown accounts must confirm registration by choosing a provider again on the sign-up page. Returning users keep their profile and role on either path. Choose **Account → Sign out** to end the current session.
+
 Use a full redirect URL consisting of your `BASE_URL` and the callback path. Each flag defaults to `false`. Store the secrets on the server.
 
 | Flag | Client settings | Callback |
@@ -64,4 +66,11 @@ The detailed operator notes are in Russian.
 - [OpenAPI](openapi.yaml) and [MCP permissions](mcp.md)
 - [Translation, narration and background jobs](jobs.md)
 - [Testing and limitations](verification.md)
-- [Architecture decisions](adr/0001-engineering-community-platform.md)
+
+## Architecture decisions
+
+- [0001 — Engineering Community Platform](adr/0001-engineering-community-platform.md)
+- [0002 — Short notes without a separate social feed](adr/0002-short-notes-and-social-feed.md)
+- [0003 — Passwordless sign-in and account security (proposed)](adr/0003-passwordless-sign-in.md)
+
+[HTML](email/sign-in.html) and [plain text](email/sign-in.txt) previews for ADR-0003 use a fictional sign-in code. They are design samples only. Email delivery is not enabled.
