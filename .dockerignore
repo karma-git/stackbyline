@@ -3,6 +3,7 @@
 !go.sum
 !cmd/
 !internal/
+!docs/openapi.yaml
 !web/
 web/dist
 web/node_modules

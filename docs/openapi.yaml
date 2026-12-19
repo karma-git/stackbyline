@@ -2,14 +2,16 @@ openapi: 3.0.3
 info:
   title: Stackbyline API
   version: 0.1.0
-  description: Use the OIDC session cookie. Requests that change state need X-Community
-    set to 1 and a matching Origin when present. Article read and write operations
-    also accept scoped tokens.
+  description: |
+    Try a GET request with your current browser session. Start with `GET /api/me` to check your sign-in status.
+    Scoped bearer tokens work only on supported article endpoints.
+    For writes, use an API client with `X-Community: 1` and a matching Origin when present.
 security:
 - session: []
 paths:
   /privacy:
     get:
+      tags: [Account]
       summary: Public privacy notice when configured
       security: []
       responses:
@@ -21,6 +23,7 @@ paths:
                 type: string
   /api/me:
     get:
+      tags: [Account]
       summary: Session and mode flags. Anonymous user id is zero
       security: []
       responses:
@@ -33,6 +36,13 @@ paths:
                 properties:
                   user:
                     $ref: '#/components/schemas/User'
+                  logins:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        path: {type: string}
+                        label: {type: string}
                   demo:
                     type: boolean
                   public:
@@ -56,15 +66,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
     put:
+      tags: [Account]
       summary: Edit your profile
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -104,13 +109,9 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/me/avatar:
     parameters:
-    - name: X-Community
-      in: header
-      required: true
-      schema:
-        type: string
-        enum: ['1']
+    - $ref: '#/components/parameters/Community'
     put:
+      tags: [Account]
       summary: Replace your profile picture with a 160 by 160 JPEG of at most 128 KiB
       requestBody:
         required: true
@@ -133,6 +134,7 @@ paths:
         default:
           description: Invalid picture or access denied
     delete:
+      tags: [Account]
       summary: Remove your profile picture
       responses:
         '200':
@@ -145,6 +147,7 @@ paths:
           description: Access denied
   /api/avatars/{asset}:
     get:
+      tags: [Account]
       summary: Read a current profile picture in an authenticated session
       parameters:
       - name: asset
@@ -167,15 +170,10 @@ paths:
           description: Unknown or retired picture
   /api/logout:
     post:
+      tags: [Account]
       summary: Revoke the current session
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       responses:
         '200':
           description: Success
@@ -192,16 +190,11 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/demo:
     post:
+      tags: [Account]
       summary: Local demo only
       security: []
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -231,6 +224,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/articles:
     get:
+      tags: [Articles]
       summary: Feed ordered by recency or relevance, 20 per page
       security:
       - session: []
@@ -286,6 +280,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
     post:
+      tags: [Articles]
       summary: Create, version zero
       description: Draft tokens only write private drafts. Optional Idempotency-Key on draft creation (up to 128 bytes per author).
       security:
@@ -295,13 +290,7 @@ paths:
       - name: Idempotency-Key
         in: header
         schema: {type: string, maxLength: 128}
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -326,6 +315,7 @@ paths:
     parameters:
     - {name: slug, in: path, required: true, schema: {type: string}}
     get:
+      tags: [Translation and audio]
       summary: Current ready tracks and author-only generation states
       responses:
         '200':
@@ -343,6 +333,9 @@ paths:
                     url: {type: string}
                     error: {type: string}
     post:
+      tags: [Translation and audio]
+      parameters:
+      - $ref: '#/components/parameters/Community'
       summary: Request or retry narration of a current publication as the author
       requestBody:
         required: true
@@ -361,6 +354,7 @@ paths:
         '422': {description: Language not published}
   /audio/{asset}:
     get:
+      tags: [Translation and audio]
       summary: Current narration, guest access only on public instances
       parameters:
       - {name: asset, in: path, required: true, schema: {type: string}}
@@ -374,11 +368,13 @@ paths:
         '404': {description: No longer available}
   /api/translations:
     get:
+      tags: [Translation and audio]
       summary: List own current translation jobs awaiting review, completion or retry
       responses:
         '200': {description: 'Array of slug, title, version and state'}
   /api/jobs/metrics:
     get:
+      tags: [Translation and audio]
       summary: Age in seconds of the oldest queued job, admin only
       responses:
         '200': {description: oldest_pending_seconds}
@@ -386,10 +382,14 @@ paths:
     parameters:
     - {name: slug, in: path, required: true, schema: {type: string}}
     get:
+      tags: [Translation and audio]
       summary: Author preview with version, state, source, english and error
       responses:
         '200': {description: Latest saved source and matching draft if ready}
     post:
+      tags: [Translation and audio]
+      parameters:
+      - $ref: '#/components/parameters/Community'
       summary: Enqueue or retry RU to EN translation as the author
       requestBody:
         $ref: '#/components/requestBodies/Revision'
@@ -400,6 +400,9 @@ paths:
     parameters:
     - {name: slug, in: path, required: true, schema: {type: string}}
     post:
+      tags: [Translation and audio]
+      parameters:
+      - $ref: '#/components/parameters/Community'
       summary: Publish the reviewed source and English translation as the author
       requestBody:
         $ref: '#/components/requestBodies/Revision'
@@ -408,6 +411,7 @@ paths:
         '409': {description: Stale or missing translation}
   /api/articles/{slug}:
     get:
+      tags: [Articles]
       summary: Read a published article or own draft
       security:
       - session: []
@@ -437,6 +441,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
     put:
+      tags: [Articles]
       summary: Replace own article using current version. A stale version returns
         409
       security:
@@ -448,13 +453,7 @@ paths:
         required: true
         schema:
           type: string
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -477,6 +476,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/articles/{slug}/export:
     get:
+      tags: [Articles]
       summary: Download Markdown and X-Article-Version header
       security:
       - session: []
@@ -506,15 +506,10 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/import:
     post:
+      tags: [Articles]
       summary: Parse UTF-8 Markdown and optional YAML frontmatter
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -537,15 +532,10 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/preview:
     post:
+      tags: [Articles]
       summary: Render sanitized Markdown
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -574,15 +564,10 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/media:
     post:
+      tags: [Media]
       summary: Authors and admins can upload JPEG, PNG, WebP or AVIF (10 MiB), GIF (20 MiB) or PDF (25 MiB)
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -611,6 +596,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /media/{asset}:
     get:
+      tags: [Media]
       summary: Read accessible media
       parameters:
       - name: asset
@@ -639,6 +625,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/topics:
     get:
+      tags: [Articles]
       summary: Topics from published articles
       responses:
         '200':
@@ -658,6 +645,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/people:
     get:
+      tags: [Community]
       summary: People by bio, name or expertise, 100 per page
       parameters:
       - name: q
@@ -694,6 +682,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/people/{userId}:
     get:
+      tags: [Community]
       summary: Profile with evidence by topic
       parameters:
       - name: userId
@@ -736,15 +725,10 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/follow:
     put:
+      tags: [Community]
       summary: Follow or unfollow exactly one author or topic
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -775,15 +759,10 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/endorse:
     put:
+      tags: [Community]
       summary: Endorse or revoke a peer skill for a published topic
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -814,6 +793,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/articles/{articleId}/vote:
     put:
+      tags: [Community]
       summary: Set vote state
       parameters:
       - name: articleId
@@ -822,13 +802,7 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -851,6 +825,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/articles/{articleId}/bookmark:
     put:
+      tags: [Community]
       summary: Set bookmark state
       parameters:
       - name: articleId
@@ -859,13 +834,7 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -888,6 +857,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/articles/{articleId}/comments:
     post:
+      tags: [Community]
       summary: Add a plain-text comment
       parameters:
       - name: articleId
@@ -896,13 +866,7 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -928,6 +892,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/comments/{commentId}:
     delete:
+      tags: [Community]
       summary: Hide own comment or moderate as admin
       parameters:
       - name: commentId
@@ -936,13 +901,7 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       responses:
         '200':
           description: Success
@@ -959,6 +918,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/articles/{articleId}/archive:
     post:
+      tags: [Articles]
       summary: Archive as admin
       parameters:
       - name: articleId
@@ -967,13 +927,7 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       responses:
         '200':
           description: Success
@@ -990,6 +944,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/audit:
     get:
+      tags: [Moderation]
       summary: Last 100 moderation events for admins
       responses:
         '200':
@@ -1025,6 +980,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/tokens:
     get:
+      tags: [API tokens]
       summary: Unexpired tokens of current user
       responses:
         '200':
@@ -1051,15 +1007,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
     post:
+      tags: [API tokens]
       summary: Issue a token for 30 days. Secret returned once
       parameters:
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       requestBody:
         required: true
         content:
@@ -1095,6 +1046,7 @@ paths:
                 $ref: '#/components/schemas/Error'
   /api/tokens/{tokenId}:
     delete:
+      tags: [API tokens]
       summary: Revoke own token
       parameters:
       - name: tokenId
@@ -1103,13 +1055,7 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: X-Community
-        in: header
-        required: true
-        schema:
-          type: string
-          enum:
-          - '1'
+      - $ref: '#/components/parameters/Community'
       responses:
         '200':
           description: Success
@@ -1125,6 +1071,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 components:
+  parameters:
+    Community:
+      name: X-Community
+      in: header
+      required: true
+      schema: {type: string, enum: ['1']}
   requestBodies:
     Revision:
       required: true
