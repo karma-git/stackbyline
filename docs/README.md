@@ -78,6 +78,6 @@ The detailed operator notes are in Russian.
 - [0001 — Engineering Community Platform](adr/0001-engineering-community-platform.md)
 - [0002 — Short notes without a separate social feed](adr/0002-short-notes-and-social-feed.md)
 - [0003 — Passwordless sign-in and account security (proposed)](adr/0003-passwordless-sign-in.md)
-- [0005 — Git storage for articles and notes (proposed)](adr/0005-git-content-storage.md)
+- [0005 — GitHub and GitLab publishing after merge (proposed)](adr/0005-git-publishing.md)
 
 [HTML](email/sign-in.html) and [plain text](email/sign-in.txt) previews for ADR-0003 use a fictional sign-in code. They are design samples only. Email delivery is not enabled.
