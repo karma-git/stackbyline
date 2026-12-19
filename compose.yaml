@@ -30,6 +30,7 @@ services:
       - "127.0.0.1:${PORT:-3000}:3000"
     environment:
       DATABASE_URL: postgres://community:${POSTGRES_PASSWORD}@postgres:5432/community?sslmode=disable
+      GIT_CONNECTIONS: ${GIT_CONNECTIONS:-}
       BASE_URL: ${BASE_URL:?Set BASE_URL}
       DEMO: ${DEMO:-false}
       ENABLE_GOOGLE: ${ENABLE_GOOGLE:-false}

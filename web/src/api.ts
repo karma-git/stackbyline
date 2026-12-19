@@ -38,6 +38,7 @@ export type Doc = {
 };
 export type ArticleText = Pick<Doc, "title" | "description"> & { html: string };
 export type Article = Doc & {
+  git?: boolean;
   english?: ArticleText & { version: number; stale: boolean };
   en_match?: boolean;
   avatar?: string | null;

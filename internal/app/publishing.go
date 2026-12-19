@@ -121,7 +121,7 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 		} else if pending {
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET pending_version=coalesce(pending_version,version)+1
- WHERE author_id=$1 AND slug=$2 AND status='published' AND coalesce(pending_version,version)=$3
+ WHERE git_source IS NULL AND author_id=$1 AND slug=$2 AND status='published' AND coalesce(pending_version,version)=$3
  RETURNING id,pending_version`, uid, slug, in.Version).Scan(&out.ID, &out.Version)
 			if err == pgx.ErrNoRows {
 				return conflict
@@ -130,7 +130,7 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,
     published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=coalesce(pending_version,version)+1,pending_version=NULL
-    WHERE author_id=$1 AND slug=$8 AND coalesce(pending_version,version)=$9 AND status<>'archived' AND (NOT $10::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
+    WHERE git_source IS NULL AND author_id=$1 AND slug=$8 AND coalesce(pending_version,version)=$9 AND status<>'archived' AND (NOT $10::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
@@ -144,14 +144,11 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			}
 		}
 		if !pending && in.Status == "published" {
-			// A previous English release can still reference images removed from the new source.
-			var en string
-			if err = tx.QueryRow(ctx, `SELECT coalesce(e.body_html,'') FROM articles a `+englishJoin+` WHERE a.id=$1`, out.ID).Scan(&en); err != nil {
-				return err
-			}
-			html += en
+			err = linkPublishedAssets(ctx, tx, out.ID, uid, html)
+		} else {
+			err = linkAssets(ctx, tx, out.ID, uid, html, !pending)
 		}
-		if err = linkAssets(ctx, tx, out.ID, uid, html, !pending); err != nil {
+		if err != nil {
 			return err
 		}
 		in.Version = out.Version
@@ -163,6 +160,15 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 		return err
 	})
 	return out, err
+}
+
+// A previous English release can still reference assets missing from the new source.
+func linkPublishedAssets(ctx context.Context, tx pgx.Tx, id, uid int64, html string) error {
+	var en string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(e.body_html,'') FROM articles a `+englishJoin+` WHERE a.id=$1`, id).Scan(&en); err != nil {
+		return err
+	}
+	return linkAssets(ctx, tx, id, uid, html+en, true)
 }
 
 func linkAssets(ctx context.Context, tx pgx.Tx, id, uid int64, html string, live bool) error {
@@ -216,8 +222,12 @@ type articleDocument struct {
 
 func (s *server) readArticle(ctx context.Context, uid int64, slug string) (articleDocument, error) {
 	d := articleDocument{Slug: slug}
-	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,body_md,version,status FROM articles
- WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version, &d.Status)
+	var ref *gitRef
+	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,body_md,version,status,git_source FROM articles
+ WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version, &d.Status, &ref)
+	if err == nil && ref != nil {
+		d.Body, err = s.gitBody(ctx, ref)
+	}
 	return d, err
 }
 func (s *server) workingCopy(r *http.Request, u db.User) (document.Document, string, saved, error) {
@@ -227,7 +237,7 @@ func (s *server) workingCopy(r *http.Request, u db.User) (document.Document, str
 	v.Slug = r.PathValue("slug")
 	err := s.pool.QueryRow(r.Context(), `SELECT a.id,a.status,r.version,r.document FROM articles a JOIN article_revisions r
  ON r.article_id=a.id AND r.version=coalesce(a.pending_version,a.version)
- WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived'`, u.ID, v.Slug).Scan(&v.ID, &status, &v.Version, &d)
+ WHERE a.git_source IS NULL AND a.author_id=$1 AND a.slug=$2 AND a.status<>'archived'`, u.ID, v.Slug).Scan(&v.ID, &status, &v.Version, &d)
 	return d, status, v, err
 }
 func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error {
@@ -259,7 +269,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 
 const englishJoin = ` LEFT JOIN translations e ON a.status='published' AND e.article_id=a.id AND e.version=a.english_version `
 const columns = `a.id,a.slug,a.tags,a.version,a.status,a.published_at,a.updated_at,
- a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, greatest(1,ceil(length(a.body_md)/1100.0)) minutes,
+ a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, greatest(1,ceil(coalesce((a.git_source->>'length')::int,length(a.body_md))/1100.0)) minutes,
  (SELECT count(*) FROM votes WHERE article_id=a.id) votes,
  (SELECT count(*) FROM comments WHERE article_id=a.id AND NOT hidden) comments,
  EXISTS(SELECT FROM votes WHERE article_id=a.id AND user_id=$1) voted,
@@ -338,17 +348,23 @@ func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) erro
 		}{v, d, status, u.ID})
 	}
 	var data json.RawMessage
-	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item) FROM (SELECT `+columns+`,a.title,a.description,
+	var ref *gitRef
+	var ready bool
+	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item),a.git_source,octet_length(a.body_html)>0
+ FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+`
+ CROSS JOIN LATERAL (SELECT `+columns+`,a.title,a.description,a.git_source IS NOT NULL git,
  CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
  'title',e.title,'description',e.description,'html',e.body_html) END english,
  a.body_html html,a.body_md body, EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following,
  COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_id',c.author_id,'name',p.name,
  'avatar',(SELECT path FROM avatars WHERE user_id=p.id),
  'body',c.body,'at',c.created_at) ORDER BY c.id) FROM comments c JOIN users p ON c.author_id=p.id
- WHERE c.article_id=a.id AND NOT hidden),'[]') discussion
- FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE a.slug=$2
- AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))) item`, u.ID, r.PathValue("slug")).Scan(&data)
+ WHERE c.article_id=a.id AND NOT hidden),'[]') discussion) item
+ WHERE a.slug=$2 AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))`, u.ID, r.PathValue("slug")).Scan(&data, &ref, &ready)
 	if err != nil {
+		return err
+	}
+	if err := s.checkGitHTML(ref, ready); err != nil {
 		return err
 	}
 	return reply(w, data)

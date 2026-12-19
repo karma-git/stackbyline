@@ -230,7 +230,8 @@ export function ArticlePage() {
             Translation
           </Link>
         )}
-        {owner && (
+        {a.git && <span>Published from Git</span>}
+        {owner && !a.git && (
           <Link to={"/edit/" + slug}>
             <PenLine />
             Edit

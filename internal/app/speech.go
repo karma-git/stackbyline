@@ -35,8 +35,9 @@ func (s *server) tracks(ctx context.Context, slug string, uid int64) ([]track, e
 	var version int
 	var english bool
 	var source document.Document
-	err := s.pool.QueryRow(ctx, `SELECT a.author_id,a.version,coalesce(a.english_version=a.version,false),a.title,a.body_md
- FROM articles a WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&author, &version, &english, &source.Title, &source.Body)
+	var gitLang string
+	err := s.pool.QueryRow(ctx, `SELECT a.author_id,a.version,coalesce(a.english_version=a.version,false),a.title,a.body_md,coalesce(a.git_source->>'language','')
+ FROM articles a WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&author, &version, &english, &source.Title, &source.Body, &gitLang)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +58,7 @@ func (s *server) tracks(ctx context.Context, slug string, uid int64) ([]track, e
 		}
 		if item.State == "ready" {
 			item.URL = "/audio/" + item.URL
-		} else if author != uid || lang == "ru" && !translation.IsRussian(source) {
+		} else if author != uid || lang == "ru" && gitLang != "ru" && !translation.IsRussian(source) {
 			continue
 		}
 		items = append(items, item)
@@ -95,15 +96,16 @@ func (s *server) queueSpeech(w http.ResponseWriter, r *http.Request, u db.User) 
 		var j job
 		var english bool
 		var source document.Document
-		err := tx.QueryRow(ctx, `SELECT id,version,coalesce(english_version=version,false),title,body_md FROM articles
- WHERE author_id=$1 AND slug=$2 AND status='published' FOR UPDATE`, u.ID, r.PathValue("slug")).Scan(&j.Article, &j.Version, &english, &source.Title, &source.Body)
+		var gitLang string
+		err := tx.QueryRow(ctx, `SELECT id,version,coalesce(english_version=version,false),title,body_md,coalesce(git_source->>'language','') FROM articles
+ WHERE author_id=$1 AND slug=$2 AND status='published' FOR UPDATE`, u.ID, r.PathValue("slug")).Scan(&j.Article, &j.Version, &english, &source.Title, &source.Body, &gitLang)
 		if err != nil {
 			return err
 		}
 		if in.Version != j.Version {
 			return conflict
 		}
-		if (in.Lang == "en" && !english) || (in.Lang == "ru" && !translation.IsRussian(source)) {
+		if (in.Lang == "en" && !english) || (in.Lang == "ru" && gitLang != "ru" && !translation.IsRussian(source)) {
 			return problem{422, "Publish this language version before requesting audio"}
 		}
 		j.Kind, j.Lang, j.Profile = "speech", in.Lang, s.voiceProfile(in.Lang)
@@ -117,15 +119,22 @@ func (s *server) synthesize(ctx context.Context, tx pgx.Tx, id int64, j job) (st
 		return "Voice profile changed.", false, nil
 	}
 	var d document.Document
-	err := tx.QueryRow(ctx, `SELECT CASE WHEN $3='ru' THEN a.title ELSE e.title END,
+	var ref *gitRef
+	err := tx.QueryRow(ctx, `SELECT a.git_source,CASE WHEN $3='ru' THEN a.title ELSE e.title END,
  CASE WHEN $3='ru' THEN a.body_md ELSE e.body_md END
  FROM articles a `+englishJoin+` WHERE a.id=$1 AND a.version=$2 AND a.status='published'
- AND ($3='ru' OR ($3='en' AND e.version=a.version))`, j.Article, j.Version, j.Lang).Scan(&d.Title, &d.Body)
+ AND ($3='ru' OR ($3='en' AND e.version=a.version))`, j.Article, j.Version, j.Lang).Scan(&ref, &d.Title, &d.Body)
 	if err == pgx.ErrNoRows {
 		return "This revision is no longer published.", false, nil
 	}
 	if err != nil {
 		return "", false, err
+	}
+	if ref != nil && j.Lang == "ru" {
+		d.Body, err = s.gitBody(ctx, ref)
+		if err != nil {
+			return "Git source unavailable.", true, nil
+		}
 	}
 	text := speech.Text(d)
 	if text == "" || utf8.RuneCountInString(text) > speech.MaxCharacters {

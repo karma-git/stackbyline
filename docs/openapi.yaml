@@ -9,6 +9,42 @@ info:
 security:
 - session: []
 paths:
+  /hooks/git/{connection}:
+    post:
+      tags: [Git publishing]
+      summary: Import an authenticated merge event from a configured Git provider
+      description: Requires the configured GitHub SHA-256 signature or GitLab webhook token. Session cookies do not authorize delivery.
+      security:
+      - githubSignature: []
+      - gitlabWebhook: []
+      parameters:
+      - {name: connection, in: path, required: true, schema: {type: string}}
+      - {name: X-GitHub-Event, in: header, schema: {type: string}}
+      - {name: X-Gitlab-Event, in: header, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '200': {$ref: '#/components/responses/GitResults'}
+        '204': {description: Ignored event}
+        '403': {description: Invalid delivery}
+        '502': {description: Could not verify the merge}
+        '503': {$ref: '#/components/responses/GitResults'}
+  /api/admin/git/{connection}/retry/{number}:
+    post:
+      tags: [Git publishing]
+      summary: Recheck and import a merged PR or MR using an administrator session
+      parameters:
+      - {name: connection, in: path, required: true, schema: {type: string}}
+      - {name: number, in: path, required: true, schema: {type: integer, minimum: 1}}
+      - $ref: '#/components/parameters/Community'
+      responses:
+        '200': {$ref: '#/components/responses/GitResults'}
+        '403': {description: Administrator access required}
+        '502': {description: Could not verify the merge}
+        '503': {$ref: '#/components/responses/GitResults'}
   /privacy:
     get:
       tags: [Account]
@@ -413,6 +449,7 @@ paths:
     get:
       tags: [Articles]
       summary: Read a published article or own draft
+      description: Git articles serve sanitized HTML stored at publication. Reading the article does not contact the Git provider.
       security:
       - session: []
       - token: []
@@ -433,6 +470,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Article'
+        '503': {description: Git connection disabled or published HTML missing after an upgrade}
         default:
           description: Access denied, validation error, version conflict or server
             error
@@ -478,6 +516,7 @@ paths:
     get:
       tags: [Articles]
       summary: Download Markdown and X-Article-Version header
+      description: Exporting a Git original requires access to the file at its published commit.
       security:
       - session: []
       - token: []
@@ -1071,6 +1110,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 components:
+  responses:
+    GitResults:
+      description: Per-file outcome. Retry on HTTP 503. Successful files are idempotent.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              sha: {type: string}
+              files:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    path: {type: string}
+                    status: {type: string}
+                    slug: {type: string}
+                    version: {type: integer}
   parameters:
     Community:
       name: X-Community
@@ -1088,6 +1145,8 @@ components:
             properties:
               version: {type: integer, minimum: 1}
   securitySchemes:
+    githubSignature: {type: apiKey, in: header, name: X-Hub-Signature-256}
+    gitlabWebhook: {type: apiKey, in: header, name: X-Gitlab-Token}
     session:
       type: apiKey
       name: session
@@ -1258,6 +1317,9 @@ components:
     Article:
       type: object
       properties:
+        git:
+          type: boolean
+          description: Git-backed original. Use export for Markdown and change the source by PR or MR.
         english:
           type: object
           nullable: true

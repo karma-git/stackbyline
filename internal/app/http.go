@@ -25,6 +25,7 @@ import (
 )
 
 type Config struct {
+	git                                                                             *gitPublishing
 	store                                                                           objectStore
 	MediaQuota, AuthorQuota                                                         int64
 	AssetOrigin                                                                     string
@@ -135,7 +136,13 @@ func ConfigFromEnv() (Config, error) {
 	} else if u.Scheme != "https" {
 		return c, errors.New("set HTTPS BASE_URL")
 	}
-	return c, c.validateProviders()
+	if err := c.validateProviders(); err != nil {
+		return c, err
+	}
+	if err = c.loadGit(); err != nil {
+		return c, err
+	}
+	return c, nil
 }
 
 type server struct {
@@ -253,6 +260,10 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	}
 	if err := s.bind(ctx); err != nil {
 		return nil, err
+	}
+	if c.git != nil {
+		mux.HandleFunc("POST /hooks/git/{connection}", s.gitHook)
+		mux.HandleFunc("POST /api/admin/git/{connection}/retry/{number}", s.handle(s.gitRetry, true))
 	}
 	s.brand = registerBrand(mux, c.Brand)
 	mux.HandleFunc("GET /mcp", http.NotFound)
