@@ -2,6 +2,7 @@
   "private": true,
   "scarfSettings": { "enabled": false },
   "name": "community-web",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",

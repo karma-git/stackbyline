@@ -17,6 +17,8 @@ COPY --from=ui /src/web/dist web/dist
 RUN CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w" -o /server ./cmd/server && mkdir /media-data
 
 FROM gcr.io/distroless/static-debian12:nonroot
+LABEL org.opencontainers.image.licenses="Apache-2.0"
+COPY LICENSE /usr/share/licenses/stackbyline/LICENSE
 COPY --from=build /server /server
 COPY --from=build --chown=65532:65532 /media-data /data
 ENV MEDIA_DIR=/data

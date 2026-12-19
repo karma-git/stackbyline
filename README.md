@@ -57,3 +57,7 @@ A Go server embeds the React frontend. PostgreSQL handles storage and search. Up
 Stackbyline is a small personal project. Start with the [documentation](docs/README.md) for deployment, configuration and limitations. The [Russian guide](README.ru.md) covers profile settings and local development.
 
 Found a bug or have a publishing workflow in mind? [Open an issue](https://github.com/karma-git/stackbyline/issues/new/choose). Report security problems [privately](SECURITY.md).
+
+## License
+
+Stackbyline is licensed under the [Apache License 2.0](LICENSE). Third-party dependencies retain their own licenses. This license does not apply to articles or media that users publish on their instances.
