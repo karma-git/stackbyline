@@ -36,7 +36,7 @@ export async function attach(reader, route, title, markdown, current) {
     '<div class="voice-heading"><strong>' +
     (ru ? "Слушать статью" : "Listen to this article") +
     "</strong>" +
-    '<a href="/listen/' +
+    '<a href="/stackbyline-demo/listen/' +
     (ru ? "?lang=ru" : "") +
     "#" +
     item.short +

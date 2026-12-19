@@ -6,9 +6,9 @@ let active,
   revision = 0;
 function refresh() {
   for (const nav of document.querySelectorAll('nav[aria-label="Community"]')) {
-    if (nav.querySelector('a[href="/listen/"]')) continue;
+    if (nav.querySelector('a[href="/stackbyline-demo/listen/"]')) continue;
     const link = document.createElement("a");
-    link.href = "/listen/";
+    link.href = "/stackbyline-demo/listen/";
     link.innerHTML = navLabel;
     nav.querySelector("a")?.after(link);
   }
@@ -31,10 +31,10 @@ function refresh() {
   active = null;
   if (!reader || !title) return;
   active = { reader, route, title, markdown };
-  if (!document.querySelector('link[href="/listen/controls.css"]')) {
+  if (!document.querySelector('link[href="/stackbyline-demo/listen/controls.css"]')) {
     const css = document.createElement("link");
     css.rel = "stylesheet";
-    css.href = "/listen/controls.css";
+    css.href = "/stackbyline-demo/listen/controls.css";
     document.head.append(css);
   }
   import("./inline.js")

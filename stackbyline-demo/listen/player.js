@@ -191,7 +191,7 @@ export function player(root, ru, update = () => {}, ended = () => {}) {
     lastSave = -1;
     issue.hidden = true;
     file.download = item.file;
-    file.href = item.src || "/listen/mp3/" + item.file;
+    file.href = item.src || "/stackbyline-demo/listen/mp3/" + item.file;
     total.textContent = clock(Math.round(item.duration));
     seek.max = String(item.duration);
     const bars = document.createDocumentFragment();
