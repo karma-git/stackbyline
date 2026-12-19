@@ -22,6 +22,9 @@ import (
 //go:embed theme.js
 var themeScript []byte
 
+//go:embed public.css
+var publicCSS []byte
+
 //go:embed theme.css
 var themeCSS string
 
@@ -125,6 +128,7 @@ func registerBrand(mux *http.ServeMux, c BrandConfig) publicBrand {
 			w.Write(b)
 		})
 	}
+	serve("public.css", "text/css; charset=utf-8", publicCSS)
 	serve("theme.js", "text/javascript; charset=utf-8", themeScript)
 	serve("theme.css", "text/css; charset=utf-8", []byte(themeStyles(c.Accent)))
 	if b := brandImage(c.Logo); b != nil {
