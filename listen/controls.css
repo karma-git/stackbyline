@@ -1,0 +1,232 @@
+.voice-inline,
+.voice-panel {
+  --signal: var(--accent);
+  --quiet: var(--muted);
+  --bars: color-mix(in srgb, var(--muted) 55%, var(--surface));
+  --key: var(--accent);
+  --key-ink: var(--on-accent);
+  --speed: var(--surface);
+  --ring: var(--focus);
+  --handle: 44px;
+}
+.voice-inline {
+  display: block;
+  border: 1px solid var(--line);
+  padding: 15px 18px 10px;
+  margin: 24px 0;
+  background: var(--bg);
+  border-radius: 14px;
+  color: var(--ink);
+  line-height: 1.45;
+  font-size: 14px;
+  font-weight: 500;
+}
+.voice-inline + .story-intro {
+  margin-top: 24px;
+}
+.voice-heading,
+.voice-line,
+.voice-foot,
+.voice-heading a,
+.voice-play,
+.voice-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.voice-heading,
+.voice-foot {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.voice-heading strong {
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  font-size: 15px;
+}
+.voice-heading a {
+  color: var(--signal);
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 620;
+  min-height: 28px;
+}
+.voice-heading a:hover,
+.voice-file:hover {
+  text-decoration: underline;
+}
+.voice-line {
+  margin: 9px 0 5px;
+}
+.voice-play {
+  border: 0;
+  border-radius: 50%;
+  height: var(--handle);
+  width: var(--handle);
+  flex-shrink: 0;
+  color: var(--key-ink);
+  background: var(--key);
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.voice-play:hover {
+  filter: brightness(1.09);
+}
+.voice-play:active {
+  transform: scale(0.97);
+}
+.voice-progress {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  position: relative;
+  border-radius: 3px;
+  --played: 0%;
+}
+.voice-progress:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.voice-bars,
+.voice-seek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.voice-bars {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+}
+.voice-bars i {
+  display: block;
+  width: 0.64%;
+  border-radius: 30px;
+  flex-shrink: 0;
+  background: var(--bars);
+}
+.voice-bars i.heard {
+  background: var(--signal);
+}
+.voice-seek {
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.voice-progress:after {
+  content: "";
+  position: absolute;
+  left: var(--played);
+  top: 0;
+  pointer-events: none;
+  width: 2px;
+  height: 100%;
+  border-radius: 3px;
+  transform: translateX(-1px);
+  background: var(--signal);
+}
+.voice-time {
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.voice-current {
+  color: var(--ink);
+}
+.voice-foot {
+  font-size: 12px;
+  color: var(--quiet);
+  gap: 8px;
+}
+.voice-foot > span {
+  margin-right: auto;
+}
+.voice-rate,
+.voice-file {
+  border: 0;
+  font-weight: 620;
+  min-height: 35px;
+  cursor: pointer;
+  color: inherit;
+  font-size: 13px;
+  font-family: inherit;
+}
+.voice-rate {
+  background: transparent;
+  padding: 0 2px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.voice-rate option {
+  background: var(--speed);
+  color: var(--ink);
+}
+.voice-file {
+  gap: 5px;
+  padding: 0 2px;
+  text-decoration: none;
+}
+.voice-error {
+  color: var(--signal);
+  line-height: 1.55;
+  margin: 9px 0;
+  font-size: 14px;
+}
+.voice-inline audio,
+.voice-panel audio {
+  display: none;
+}
+@media (max-width: 540px) {
+  .voice-inline {
+    padding: 12px 12px 8px;
+    margin: 20px 0;
+  }
+  .voice-line {
+    gap: 9px;
+  }
+  .voice-inline .voice-file span {
+    display: none;
+  }
+  .voice-inline .voice-file {
+    justify-content: center;
+    width: 32px;
+  }
+  .voice-inline .voice-foot {
+    gap: 4px;
+  }
+  .voice-inline .voice-bars i:nth-child(2n) {
+    display: none;
+  }
+  .voice-inline .voice-bars i {
+    width: 1.25%;
+  }
+}
+@media (max-width: 370px) {
+  .voice-time {
+    font-size: 11px;
+  }
+  .voice-heading strong {
+    font-size: 14px;
+  }
+  .voice-inline .voice-foot {
+    font-size: 11px;
+  }
+}
+@media (forced-colors: active) {
+  .voice-seek {
+    opacity: 1;
+  }
+  .voice-bars {
+    display: none;
+  }
+  .voice-play {
+    border: 1px solid ButtonText;
+  }
+}

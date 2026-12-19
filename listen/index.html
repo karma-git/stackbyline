@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Stackbyline · Audio</title>
+  <meta name="description" content="Listen to eight narrated posts from the Stackbyline demo. Follow along with the article or jump to a chapter.">
+  <link rel="icon" href="/stackbyline-demo/icon.svg">
+  <script src="/stackbyline-demo/theme.js"></script>
+  <link rel="stylesheet" href="/stackbyline-demo/theme.css">
+  <link rel="stylesheet" href="controls.css">
+  <link rel="stylesheet" href="library.css">
+  <script type="module" src="library.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="frame bar">
+      <a class="brand" href="/">
+        <svg aria-hidden="true" width="31" height="31" viewBox="0 0 32 32" fill="#f45226"><path d="M1 12 13 2h10L11 12zM1 24 24 5h7v5L8 29H1zM15 29l16-13v8l-6 5z"/></svg>Stackbyline
+      </a>
+      <span class="library-name"></span>
+      <div class="languages" role="group">
+        <a lang="en" id="en">EN</a><a lang="ru" id="ru">RU</a>
+      </div>
+    </div>
+  </header>
+  <main class="frame layout">
+    <div class="deck">
+      <section class="voice-panel" aria-labelledby="title">
+        <div class="eyebrow"><div class="number"></div><span class="language"></span></div>
+        <div class="now" aria-live="polite">
+          <h1 id="title"></h1>
+          <div class="author"></div>
+        </div>
+        <div class="voice-progress">
+          <div class="voice-bars" aria-hidden="true"></div>
+          <input class="voice-seek" type="range" min="0" step="0.05" value="0">
+        </div>
+        <div class="voice-time"><span class="voice-current"></span><span class="voice-total"></span></div>
+        <div class="transport">
+          <button id="previous"></button><button id="back"></button>
+          <button class="voice-play"></button>
+          <button id="forward"></button><button id="next"></button>
+        </div>
+        <div class="actions">
+          <select class="voice-rate"></select>
+          <span class="voice-label"></span>
+          <a class="voice-file"></a>
+        </div>
+        <div role="alert" class="voice-error" hidden></div>
+        <audio preload="none"></audio>
+      </section>
+      <details class="markers" open>
+        <summary></summary>
+        <div id="chapters"></div>
+      </details>
+    </div>
+    <div class="reading">
+      <nav class="tabs">
+        <button id="list" aria-controls="queue"></button>
+        <button id="article" aria-controls="body"></button>
+        <span class="length"></span>
+      </nav>
+      <section id="queue" aria-labelledby="list"></section>
+      <article id="body" hidden></article>
+    </div>
+  </main>
+  <footer class="frame">
+    <span id="credit"></span>
+    <a class="original" rel="noopener" target="_blank"></a>
+  </footer>
+  <noscript>Enable JavaScript for the audio player. <a href="mp3/01-stackbyline-ru.mp3">Слушать «Зачем я делаю Stackbyline»</a></noscript>
+</body>
+</html>
