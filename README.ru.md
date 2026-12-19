@@ -74,7 +74,7 @@ MCP и обе интеграции с моделями по умолчанию �
 - [Исследование и ADR-0001](docs/adr/0001-engineering-community-platform.md)
 - [Установка, восстановление, безопасность и Helm](docs/operations.md)
 - [Формат статей и CLI](docs/authoring.md)
-- [OpenAPI](docs/openapi.yaml)
+- Swagger UI на `/docs`, [OpenAPI](docs/openapi.yaml) на `/openapi.yaml`. Из браузера можно выполнить только GET.
 - [Локальный MCP, права и контракт инструментов](docs/mcp.md)
 - [Перевод статей, проверка и фоновые задания](docs/jobs.md)
 - [Тесты и ограничения пилота](docs/verification.md)
