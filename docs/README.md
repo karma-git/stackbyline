@@ -37,6 +37,10 @@ Google, GitHub and Telegram direct login require public mode without group restr
 
 **Upgrading from Relay** — Set the flags before restarting. Keep `ENABLE_OIDC=true` to retain a broker. Read the [Dex migration instructions](operations.md#переход-с-dex) before switching to direct sign-in. Existing `RELAY_*` environment keys stay compatible.
 
+## Publish from GitHub or GitLab
+
+[Connect a repository](git-publishing.md) to publish Markdown after a PR or MR merges. Existing editor and CLI articles stay in SQL. Git originals are pinned to a commit and use an in-memory or Redis HTML cache.
+
 ## Explore the REST API
 
 Open **API docs** in the footer or account menu, or go to `/docs`. Download the specification at `/openapi.yaml`. The app serves Swagger UI locally. Public sites and the local demo allow anonymous access to the reference. Private installations require a session.

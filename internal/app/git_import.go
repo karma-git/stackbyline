@@ -1,0 +1,166 @@
+package app
+
+import (
+	"context"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/karma-git/stackbyline/internal/document"
+	"github.com/karma-git/stackbyline/internal/gitpublish"
+	"github.com/karma-git/stackbyline/internal/translation"
+)
+
+const lastImport = `SELECT sha,article_id FROM git_imports WHERE source=$1 AND path=$2 ORDER BY seq DESC LIMIT 1`
+
+func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha string, result *importResult) error {
+	file := result.Path
+	source := c.Source()
+	const receipt = `SELECT a.slug,i.version FROM git_imports i JOIN articles a ON a.id=i.article_id
+ WHERE i.source=$1 AND i.path=$2 AND i.sha=$3`
+	err := s.pool.QueryRow(ctx, receipt, source, file, sha).Scan(&result.Slug, &result.Version)
+	if err == nil {
+		result.Status = "already imported"
+		return nil
+	}
+	if err != pgx.ErrNoRows {
+		return err
+	}
+
+	// No network access while holding the database write lock.
+	var previous string
+	var id int64
+	err = s.pool.QueryRow(ctx, lastImport, source, file).Scan(&previous, &id)
+	if err != nil && err != pgx.ErrNoRows {
+		return err
+	}
+	if previous == sha {
+		// A concurrent delivery committed between the receipt and cursor queries.
+		result.Status = "already imported"
+		return s.pool.QueryRow(ctx, receipt, source, file, sha).Scan(&result.Slug, &result.Version)
+	}
+	if previous != "" {
+		base, err := c.Base(ctx, previous, sha)
+		if err != nil {
+			return gitUnavailable
+		}
+		if base == sha {
+			result.Status = "outdated"
+			return nil
+		}
+		if base != previous {
+			return problem{409, "divergent history; manual review required"}
+		}
+	}
+	raw, err := c.Read(ctx, sha, file)
+	if err != nil {
+		return gitUnavailable
+	}
+	d, err := gitpublish.Parse(raw)
+	if err != nil {
+		return problem{422, err.Error()}
+	}
+	html, err := document.Render(d.Body)
+	if err != nil {
+		return err
+	}
+	lang := "und"
+	if translation.IsRussian(d) {
+		lang = "ru"
+	}
+	ref := gitRef{ID: c.ID, Source: source, Path: file, SHA: sha, Language: lang, Length: utf8.RuneCountInString(d.Body), Hash: docHash(d)}
+	var out saved
+	status := "published"
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, source+"/"+file); err != nil {
+			return err
+		}
+		var current string
+		var currentID int64
+		err := tx.QueryRow(ctx, lastImport, source, file).Scan(&current, &currentID)
+		if err != nil && err != pgx.ErrNoRows {
+			return err
+		}
+		if current != previous {
+			if current == sha {
+				status = "already imported"
+				return tx.QueryRow(ctx, `SELECT slug,version FROM articles WHERE id=$1`, currentID).Scan(&out.Slug, &out.Version)
+			}
+			return problem{409, "concurrent import; retry this merge"}
+		}
+
+		var role string
+		if err = tx.QueryRow(ctx, "SELECT role FROM users WHERE id=$1 FOR SHARE", c.Author).Scan(&role); err != nil && err != pgx.ErrNoRows {
+			return err
+		}
+		if role != "admin" && role != "author" {
+			return forbidden
+		}
+		var oldHash string
+		if id != 0 {
+			err = tx.QueryRow(ctx, `SELECT id,slug,version,git_source->>'hash' FROM articles
+    WHERE id=$1 AND author_id=$2 AND status='published' AND git_source->>'source'=$3 AND git_source->>'path'=$4 FOR UPDATE`, id, c.Author, source, file).Scan(&out.ID, &out.Slug, &out.Version, &oldHash)
+			if err == pgx.ErrNoRows {
+				return problem{409, "article archived or source changed"}
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if ref.Hash == oldHash {
+			status = "unchanged"
+		} else if err = s.publishGit(ctx, tx, c.Author, &out, ref, d, html); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO git_imports(source,path,sha,request_number,article_id,version) VALUES($1,$2,$3,$4,$5,$6)`, source, file, sha, n, out.ID, out.Version)
+		return err
+	})
+	if err == nil {
+		result.Slug = out.Slug
+		result.Version = out.Version
+		result.Status = status
+	}
+	return err
+}
+
+// Keep the same weights as index_article. Only a derived tsvector is persisted.
+const gitIndex = `setweight(to_tsvector('simple',$2),'A') ||
+ setweight(to_tsvector('simple',array_to_string($4::text[],' ')),'A') ||
+ setweight(to_tsvector('simple',$3),'B') || setweight(to_tsvector('simple',$6),'C')`
+
+func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *saved, ref gitRef, d document.Document, html string) error {
+	var err error
+	if out.ID == 0 {
+		slug := strings.Trim(words.ReplaceAllString(strings.ToLower(strings.TrimSuffix(path.Base(ref.Path), ".md")), "-"), "-")
+		if slug == "" {
+			slug = "article-" + digest(ref.Path)[:12]
+		}
+		if len(slug) > 80 {
+			return problem{422, "filename produces a slug longer than 80 characters"}
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,status,published_at)
+   VALUES($1,$2,$3,$4,$5,'','',`+gitIndex+`,$7,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
+			uid, d.Title, d.Description, d.Tags, ref, d.Body, slug).Scan(&out.ID, &out.Slug, &out.Version)
+		if err == pgx.ErrNoRows {
+			return problem{409, "article address already taken"}
+		}
+	} else {
+		err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,git_source=$5,search=`+gitIndex+`,
+   version=version+1,updated_at=now() WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body).Scan(&out.Version)
+	}
+	if err != nil {
+		return err
+	}
+	if err = linkPublishedAssets(ctx, tx, out.ID, uid, html); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO article_revisions(article_id,version,editor_id,document) VALUES($1,$2,$3,$4)`, out.ID, out.Version, uid, struct {
+		document.Metadata
+		Git gitRef `json:"git"`
+	}{d.Metadata, ref})
+	if err == nil && s.Translator != nil && ref.Language == "ru" {
+		return enqueue(ctx, tx, translationJob(out.ID, out.Version))
+	}
+	return err
+}

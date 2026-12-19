@@ -19,6 +19,7 @@ type ReviewItem = {
   state: "queued" | "ready" | "failed";
 };
 type ReviewData = {
+  git?: boolean;
   slug: string;
   version: number;
   status: "published" | "draft" | "revision";
@@ -124,9 +125,15 @@ export function Review() {
         <Link to="/translations">
           <ArrowLeft /> Translations to review
         </Link>
-        <Link className="ml-auto" to={"/edit/" + slug}>
-          <PenLine /> Edit original
-        </Link>
+        {data.git ? (
+          <Link className="ml-auto" to={"/article/" + slug}>
+            View original
+          </Link>
+        ) : (
+          <Link className="ml-auto" to={"/edit/" + slug}>
+            <PenLine /> Edit original
+          </Link>
+        )}
       </div>
       <div className="flex items-center justify-between gap-4 flex-wrap mb-5">
         <div>

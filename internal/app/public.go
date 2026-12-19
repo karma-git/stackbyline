@@ -86,7 +86,7 @@ func (s *server) published(r *http.Request) ([]post, error) {
 	if len(q) > 256 {
 		return nil, bad
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT a.title,a.description,u.name,a.slug,a.published_at,
+	rows, err := s.pool.Query(r.Context(), `SELECT a.title,a.description,u.name,a.slug,a.published_at,a.git_source,
  CASE WHEN $1::text<>'' THEN a.body_html ELSE '' END,
  coalesce(e.title,''),coalesce(e.description,''),CASE WHEN $1<>'' THEN coalesce(e.body_html,'') ELSE '' END,
  e.version IS NOT NULL, coalesce(e.version<>a.version,false),a.search @@ websearch_to_tsquery('simple',$2)
@@ -103,7 +103,8 @@ func (s *server) published(r *http.Request) ([]post, error) {
 		var p post
 		var body, key, enTitle, enDesc, enBody string
 		var originalMatch bool
-		if err := rows.Scan(&p.Title, &p.Description, &p.Author, &key, &p.Published, &body, &enTitle, &enDesc, &enBody, &p.English, &p.Stale, &originalMatch); err != nil {
+		var ref *gitRef
+		if err := rows.Scan(&p.Title, &p.Description, &p.Author, &key, &p.Published, &ref, &body, &enTitle, &enDesc, &enBody, &p.English, &p.Stale, &originalMatch); err != nil {
 			return nil, err
 		}
 		p.OriginalURL = s.Origin + "/article/" + key
@@ -111,8 +112,13 @@ func (s *server) published(r *http.Request) ([]post, error) {
 		if p.English && ((slug != "" && r.URL.Query().Get("lang") == "en") || (q != "" && !originalMatch)) {
 			p.Title, p.Description, body = enTitle, enDesc, enBody
 			p.URL += "?lang=en"
+		} else if ref != nil && slug != "" {
+			body, err = s.gitHTML(r.Context(), ref)
+			if err != nil {
+				return nil, err
+			}
 		}
-		// Only sanitized document.Render output is stored as body_html.
+		// Both sources use document.Render before serving HTML.
 		p.Body = template.HTML(body)
 		items = append(items, p)
 	}

@@ -129,9 +129,17 @@ func (s *server) processJob(ctx context.Context, id int64) error {
 }
 
 func (s *server) translate(ctx context.Context, tx pgx.Tx, j job) (string, bool, error) {
-	var d document.Document
-	if err := tx.QueryRow(ctx, "SELECT document FROM article_revisions WHERE article_id=$1 AND version=$2", j.Article, j.Version).Scan(&d); err != nil {
+	var rev revision
+	if err := tx.QueryRow(ctx, "SELECT document FROM article_revisions WHERE article_id=$1 AND version=$2", j.Article, j.Version).Scan(&rev); err != nil {
 		return "", false, err
+	}
+	d := rev.Document
+	if rev.Git != nil {
+		body, err := s.gitBody(ctx, rev.Git)
+		if err != nil {
+			return "Git source unavailable.", true, nil
+		}
+		d.Body = body
 	}
 	request, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
