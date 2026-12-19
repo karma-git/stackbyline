@@ -118,7 +118,11 @@ func TestDirectLogin(t *testing.T) {
 	login := func(provider, attempt string, expected int) {
 		t.Helper()
 		prefix := "/auth/" + provider
-		start := browser.send("GET", prefix+"/login", nil).Result()
+		path := prefix + "/login"
+		if attempt == "signup" {
+			path += "?intent=signup"
+		}
+		start := browser.send("GET", path, nil).Result()
 		target, e := start.Location()
 		if e != nil {
 			t.Fatal(e)
@@ -138,12 +142,27 @@ func TestDirectLogin(t *testing.T) {
 		if provider == "google" {
 			browser.call(t, "GET", "/auth/github/callback"+params, nil, 403)
 		}
-		response := browser.send("GET", prefix+"/callback"+params, nil).Result()
+		response := browser.send("GET", prefix+"/callback"+params+"&intent=signup", nil).Result()
 		if response.StatusCode != expected {
 			t.Fatal(provider, attempt, response.StatusCode)
 		}
 		browser.call(t, "GET", prefix+"/callback"+params, nil, 403)
 		if expected != 303 {
+			return
+		}
+		if attempt == "unknown" {
+			if response.Header.Get("Location") != "/sign-up?new=1" {
+				t.Fatal("expected explicit registration")
+			}
+			var count int
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM users").Scan(&count); err != nil || count != 1 {
+				t.Fatal("unexpected registration", count, err)
+			}
+			for _, c := range response.Cookies() {
+				if c.Name == "session" {
+					t.Fatal("session issued before registration")
+				}
+			}
 			return
 		}
 		browser.cookie = response.Cookies()[1]
@@ -165,7 +184,13 @@ func TestDirectLogin(t *testing.T) {
 	}
 	for _, provider := range []string{"github", "google"} {
 		login(provider, "invalid", 403)
-		login(provider, "first", 303)
+		if provider == "google" {
+			login(provider, "unknown", 303)
+		} else {
+			login(provider, "first", 303)
+		}
+		login(provider, "signup", 303)
+		login(provider, "signup", 303)
 		login(provider, "renamed", 303)
 	}
 	if _, err = pool.Exec(ctx, "INSERT INTO identities(issuer,subject,user_id) VALUES($1,$2,1)", cfg.DexMigrationIssuer, dexSubject("42", "google")); err != nil {
