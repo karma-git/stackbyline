@@ -32,13 +32,15 @@ Open [localhost:3000](http://localhost:3000) and choose an account. The demo inc
 
 [![Markdown source and live preview of an infrastructure runbook in Stackbyline](docs/editor.png)](https://stackbyline.andrewhorbach.com/#/edit/running-karpenter-in-production)
 
-Import a Markdown file in the editor or send it from your terminal. Build the CLI with `make cli`, create a **Publish** token under **Account → API tokens**, and [configure the CLI](docs/README.md#publish-from-the-terminal).
+Import a Markdown file in the editor or send it from your terminal. Build the CLI with `make cli`, create a **Draft** token under **Account → API tokens**, and [configure the CLI](docs/README.md#publish-from-the-terminal).
 
 ```sh
 bin/community add --title "What changed after the outage" --tags go,postgresql notes.md
 ```
 
-The command returns an editor link to a private draft. Add `--publish` to publish immediately. You can export the article as Markdown with YAML front matter at any time.
+The command returns an editor link to a private draft. Use a **Publish** token and add `--publish` to publish immediately. You can export the article as Markdown with YAML front matter at any time.
+
+In [VS Code](editors/vscode) or [Zed](editors/zed), look up articles for a file or symbol, turn selected code into a Markdown note and preview it locally. [Try the Karpenter example](docs/ide.md) on a fresh self-hosted demo.
 
 ## What you can host
 

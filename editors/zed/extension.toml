@@ -1,0 +1,8 @@
+id = "stackbyline"
+name = "Stackbyline"
+version = "0.1.0"
+schema_version = 1
+authors = ["Stackbyline contributors"]
+description = "Markdown templates for Stackbyline articles and code references. Use the companion tasks for code search, preview and private drafts."
+repository = "https://github.com/karma-git/stackbyline"
+snippets = ["./snippets/markdown.json"]

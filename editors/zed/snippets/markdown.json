@@ -1,0 +1,35 @@
+{
+  "Stackbyline decision note": {
+    "prefix": "sb-note",
+    "description": "Start a Stackbyline Markdown article",
+    "body": [
+      "---",
+      "title: \"${1:Decision record}\"",
+      "description: \"${2:What changed and why}\"",
+      "tags: [${3:engineering}]",
+      "---",
+      "",
+      "## Context",
+      "",
+      "${4:What problem did we encounter?}",
+      "",
+      "## Decision",
+      "",
+      "${5:What did we choose and why?}",
+      "",
+      "## Verification",
+      "",
+      "$0"
+    ]
+  },
+  "Stackbyline related code": {
+    "prefix": "sb-related",
+    "description": "Add a code reference inside the YAML frontmatter",
+    "body": [
+      "related:",
+      "  - repository: ${1:team/project}",
+      "    path: ${2:src/main.go}",
+      "    symbol: ${3:main}$0"
+    ]
+  }
+}

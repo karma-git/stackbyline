@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,7 +18,11 @@ import (
 )
 
 const usage = `community add [--publish | --export] [--title TITLE] [--description TEXT] [--tags go,db] [FILE.md | - | --body TEXT]
+community find [--repository team/project --path FILE [--symbol NAME]] [--query TEXT] [--json]
+community note [--repository team/project --path FILE [--symbol NAME]] [--language LANG] < selection > note.md
+community check FILE.md
 community preview FILE.md > preview.html
+community zed file|symbol|search|note|check|preview|draft
 community pull [--edit] SLUG > FILE.md
 community revision -slug SLUG -version N FILE.md
 community draft [-slug SLUG -version N] FILE.md
@@ -27,7 +30,8 @@ community publish [-slug SLUG -version N] FILE.md
 
 add creates a new draft by default. Use --publish to put it in the feed.
 Use - to read Markdown from stdin. Run community add --help for examples.
-Remote operations require COMMUNITY_URL and COMMUNITY_TOKEN.`
+Remote operations require COMMUNITY_URL and COMMUNITY_TOKEN.
+Set COMMUNITY_REPOSITORY to supply a default repository for --path.`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
@@ -46,7 +50,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return err
 	case "add":
 		return add(args[1:], in, out)
-	case "pull", "preview", "draft", "publish", "revision":
+	case "find", "note":
+		return codeCommand(args, in, out)
+	case "zed":
+		return zed(args[1:], in, out)
+	case "pull", "check", "preview", "draft", "publish", "revision":
 	default:
 		return errors.New(usage)
 	}
@@ -78,13 +86,8 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if args[0] == "preview" {
-		body, err := document.Render(d.Body)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(out, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{max-width:740px;margin:40px auto;font:18px/1.65 system-ui;padding:20px}pre{background:#eee;overflow:auto;padding:16px}</style><h1>%s</h1><p>%s</p>%s`, html.EscapeString(d.Title), html.EscapeString(d.Description), body)
-		return err
+	if args[0] == "preview" || args[0] == "check" {
+		return render(out, d, args[0] == "check")
 	}
 	status := args[0]
 	if status == "publish" {
@@ -114,12 +117,6 @@ func save(out io.Writer, d document.Document, slug string, version int, status s
 }
 
 func request(out io.Writer, method, slug string, b []byte, editing bool) error {
-	origin, token := strings.TrimSuffix(os.Getenv("COMMUNITY_URL"), "/"), os.Getenv("COMMUNITY_TOKEN")
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || token == "" ||
-		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
-		return errors.New("set COMMUNITY_URL to an HTTPS origin (HTTP for localhost) and set COMMUNITY_TOKEN")
-	}
 	path := "/api/articles"
 	if slug != "" {
 		if strings.ContainsAny(slug, "/.") {
@@ -133,9 +130,44 @@ func request(out io.Writer, method, slug string, b []byte, editing bool) error {
 			path += "?edit=1"
 		}
 	}
-	req, err := http.NewRequest(method, origin+path, bytes.NewReader(b))
+	res, err := remote(method, path, b)
 	if err != nil {
 		return err
+	}
+	defer res.Body.Close()
+	if version := res.Header.Get("X-Article-Version"); version != "" {
+		fmt.Fprintln(os.Stderr, "Version", version)
+	}
+	if method != http.MethodGet {
+		_, err = io.Copy(out, io.LimitReader(res.Body, 4096))
+		return err
+	}
+	_, err = io.Copy(out, res.Body)
+	return err
+}
+
+func origin() (string, error) {
+	base := strings.TrimSuffix(os.Getenv("COMMUNITY_URL"), "/")
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || strings.ContainsAny(base, "?#") ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+		return "", errors.New("set COMMUNITY_URL to an HTTPS origin (HTTP for localhost)")
+	}
+	return base, nil
+}
+
+func remote(method, path string, b []byte) (*http.Response, error) {
+	base, err := origin()
+	if err != nil {
+		return nil, err
+	}
+	token := os.Getenv("COMMUNITY_TOKEN")
+	if token == "" {
+		return nil, errors.New("set COMMUNITY_TOKEN to a Stackbyline API token from Account > API tokens")
+	}
+	req, err := http.NewRequest(method, base+path, bytes.NewReader(b))
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Community", "1")
@@ -143,24 +175,15 @@ func request(out io.Writer, method, slug string, b []byte, editing bool) error {
 	c := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := c.Do(req)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if res.StatusCode == http.StatusOK {
+		return res, nil
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusForbidden && method != http.MethodGet {
-		return errors.New("403 Forbidden: use an active Publish token from Account > API tokens (author or admin)")
+		return nil, errors.New("403 Forbidden: use a Draft token for private drafts or Publish to publish (author or admin)")
 	}
-	if res.StatusCode != 200 {
-		msg, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
-		return fmt.Errorf("%s %s", res.Status, msg)
-	}
-	if version := res.Header.Get("X-Article-Version"); version != "" {
-		fmt.Fprintln(os.Stderr, "Version", version)
-	}
-	// Save receipts include optional links back to the web editor.
-	if method != http.MethodGet {
-		_, err = io.Copy(out, io.LimitReader(res.Body, 4096))
-		return err
-	}
-	_, err = io.Copy(out, res.Body)
-	return err
+	msg, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
+	return nil, fmt.Errorf("%s %s", res.Status, singleLine(strings.ReplaceAll(string(msg), token, "[redacted]")))
 }

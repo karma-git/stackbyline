@@ -1,0 +1,51 @@
+[
+  {
+    "label": "Stackbyline: Find Articles for This File",
+    "command": "community",
+    "args": ["zed", "file"],
+    "save": "none",
+    "show_command": false
+  },
+  {
+    "label": "Stackbyline: Find Articles for Selected Symbol",
+    "command": "community",
+    "args": ["zed", "symbol"],
+    "save": "none",
+    "show_command": false
+  },
+  {
+    "label": "Stackbyline: Search Articles by Text",
+    "command": "community",
+    "args": ["zed", "search"],
+    "save": "none",
+    "show_command": false
+  },
+  {
+    "label": "Stackbyline: Create Local Note from Selection",
+    "command": "community",
+    "args": ["zed", "note"],
+    "save": "none",
+    "show_command": false
+  },
+  {
+    "label": "Stackbyline: Check Markdown",
+    "command": "community",
+    "args": ["zed", "check"],
+    "save": "current",
+    "show_command": false
+  },
+  {
+    "label": "Stackbyline: Preview Markdown Locally",
+    "command": "community",
+    "args": ["zed", "preview"],
+    "save": "current",
+    "show_command": false
+  },
+  {
+    "label": "Stackbyline: Create Private Draft…",
+    "command": "community",
+    "args": ["zed", "draft"],
+    "save": "current",
+    "show_command": false
+  }
+]

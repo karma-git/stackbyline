@@ -1,0 +1,171 @@
+{
+  "name": "stackbyline",
+  "displayName": "Stackbyline",
+  "description": "Find engineering articles by file or symbol, turn code into Markdown notes, preview locally and create private Stackbyline drafts.",
+  "version": "0.1.0",
+  "publisher": "karma-git",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/karma-git/stackbyline.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "stackbyline",
+    "markdown",
+    "documentation",
+    "knowledge"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Stackbyline runs the community CLI."
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "stackbyline.findFile",
+        "title": "Find Articles for This File",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.findSymbol",
+        "title": "Find Articles for Selected Symbol",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.search",
+        "title": "Search Articles by Text",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.note",
+        "title": "Create Local Note from Selection",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.check",
+        "title": "Check Markdown",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.preview",
+        "title": "Preview Markdown Locally",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.draft",
+        "title": "Create Private Draft…",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.connect",
+        "title": "Set Server and Token…",
+        "category": "Stackbyline"
+      },
+      {
+        "command": "stackbyline.disconnect",
+        "title": "Forget Stored Connection",
+        "category": "Stackbyline"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "stackbyline.editor",
+        "label": "Stackbyline"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "submenu": "stackbyline.editor",
+          "group": "navigation@95",
+          "when": "editorTextFocus"
+        }
+      ],
+      "stackbyline.editor": [
+        {
+          "command": "stackbyline.findFile",
+          "group": "1_find@1"
+        },
+        {
+          "command": "stackbyline.findSymbol",
+          "group": "1_find@2",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "stackbyline.search",
+          "group": "1_find@3"
+        },
+        {
+          "command": "stackbyline.note",
+          "group": "2_write@4",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "stackbyline.check",
+          "group": "3_markdown@5",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "stackbyline.preview",
+          "group": "3_markdown@6",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "stackbyline.draft",
+          "group": "3_markdown@7",
+          "when": "editorLangId == markdown"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "stackbyline.check",
+          "when": "resourceLangId == markdown",
+          "group": "stackbyline@0"
+        },
+        {
+          "command": "stackbyline.preview",
+          "when": "resourceLangId == markdown",
+          "group": "stackbyline@1"
+        },
+        {
+          "command": "stackbyline.draft",
+          "when": "resourceLangId == markdown",
+          "group": "stackbyline@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Stackbyline",
+      "properties": {
+        "stackbyline.cliPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the community executable. Leave empty to use community from PATH."
+        },
+        "stackbyline.repository": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Logical name, e.g. team/project. Open the repository root as the workspace folder. Defaults to COMMUNITY_REPOSITORY."
+        }
+      }
+    }
+  }
+}
