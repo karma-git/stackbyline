@@ -34,16 +34,28 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            mobile/package-lock.json
       - run: npm --prefix web ci
       - run: npm --prefix web run build
       - run: npm --prefix web run showcase
       - run: npm --prefix editors/vscode test
+      - name: Reader
+        env:
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_OFFLINE: "1"
+        run: |
+          npm --prefix mobile ci
+          npm --prefix mobile run check
+          npm --prefix mobile test
+          npm --prefix mobile run export:web
       - run: go vet ./...
       - run: docker run -d --rm -p 127.0.0.1:35492:4222 nats:2-alpine -js -sd /data
       - run: TEST_NATS_URL=nats://127.0.0.1:35492 go test -race ./...
       - run: go build -o bin/ ./cmd/...
       - run: cd web && npx playwright install --with-deps chromium
+      - run: node web/fixtures/reader.mjs
       - name: Browser flows
         env:
           ENABLE_MCP: "true"

@@ -1,5 +1,7 @@
 import { access, copyFile, cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parse } from "yaml";
+import { demoFeed } from "./reader.mjs";
 
 const dir = "showcase-dist";
 const origin = "stackbyline.andrewhorbach.com";
@@ -29,6 +31,11 @@ await writeFile(
     .replace("<title>", head + "\n<title>")
     .replace("</head>", player + "</head>"),
 );
+const feed = demoFeed(parse, Boolean(pages));
+for (const item of feed.items) {
+  if (item.audio) await access(dir + item.audio.url);
+}
+await writeFile(dir + "/feed.json", JSON.stringify(feed) + "\n");
 await writeFile(dir + "/.nojekyll", "");
 await writeFile(dir + "/CNAME", origin + "\n");
 await writeFile(

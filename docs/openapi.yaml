@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     Try a GET request with your current browser session. Start with `GET /api/me` to check your sign-in status.
-    Scoped bearer tokens work only on supported article endpoints.
+    Scoped bearer tokens work on the documented endpoints. Reader and audio accept only Read tokens.
     For writes, use an API client with `X-Community: 1` and a matching Origin when present.
 security:
 - session: []
@@ -258,6 +258,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/reader:
+    get:
+      tags: [Reader]
+      summary: Published articles for the mobile reader
+      description: Returns at most 20 summaries in reverse publication order. Guest access requires public mode. Only Read bearer tokens are accepted.
+      security: [{session: []}, {token: []}, {}]
+      parameters:
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000}}
+      responses:
+        '200':
+          description: The next offset is absent on the last page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, title, items]
+                properties:
+                  version: {type: integer, enum: [1]}
+                  title: {type: string}
+                  next: {type: integer}
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/ReaderArticle'}
+        '400': {description: Invalid offset}
+        '401': {description: Sign in or supply a Read token for this instance}
+        '403': {description: Invalid token or scope}
+  /api/reader/{slug}:
+    get:
+      tags: [Reader]
+      summary: Read the current published article including sanitized HTML
+      description: Guest access requires public mode. Only Read bearer tokens are accepted. Git originals are served from the publication snapshot.
+      security: [{session: []}, {token: []}, {}]
+      parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Published article with optional narration
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReaderArticle'}
+        '401': {description: Sign in or supply a Read token for this instance}
+        '403': {description: Invalid token or scope}
+        '404': {description: No published article at this slug}
+        '503': {description: Git content unavailable}
   /api/articles:
     get:
       tags: [Articles]
@@ -406,6 +450,8 @@ paths:
     get:
       tags: [Translation and audio]
       summary: Current narration, guest access only on public instances
+      description: Accepts a session or a Read token on private instances.
+      security: [{session: []}, {token: []}, {}]
       parameters:
       - {name: asset, in: path, required: true, schema: {type: string}}
       responses:
@@ -1169,6 +1215,24 @@ components:
       type: http
       scheme: bearer
   schemas:
+    ReaderArticle:
+      type: object
+      required: [id, revision, title, description, author, tags, minutes]
+      properties:
+        id: {type: string, description: Published article slug}
+        revision: {type: string}
+        title: {type: string}
+        description: {type: string}
+        author: {type: string}
+        tags: {type: array, items: {type: string}}
+        minutes: {type: integer, minimum: 1}
+        html: {type: string, description: Present only in the article response}
+        audio:
+          type: object
+          required: [url, language]
+          properties:
+            url: {type: string, description: Origin-relative URL of a ready recording}
+            language: {type: string, enum: [ru, en]}
     Avatar:
       type: string
       nullable: true

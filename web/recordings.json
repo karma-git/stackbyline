@@ -1,0 +1,42 @@
+{
+  "/about/ru": {
+    "file": "01-stackbyline-ru.mp3",
+    "duration": 125.414,
+    "revision": "0b80f2246c2c11d0fe4782e47373a3f6d8e7a1869b8f6ff8aeb7aff779230ffc"
+  },
+  "/about": {
+    "file": "02-stackbyline-en.mp3",
+    "duration": 107.311,
+    "revision": "c99482880b4ece862e981a219afe9d11a51cab2c71093a9b7c2039c51a57d6fd"
+  },
+  "/article/running-karpenter-in-production": {
+    "file": "03-karpenter.mp3",
+    "duration": 97.698,
+    "revision": "008d2f2c286ed1f7f6751b351ab15802ebd0b1f1ed8e66490ac3529de0f6f8a1"
+  },
+  "/article/a-practical-guide-to-postgresql-indexes": {
+    "file": "04-postgresql-indexes.mp3",
+    "duration": 75.912,
+    "revision": "4bfab40358c1c8dc3a3bb482a29c74328cd59dff3b49664a804113c8bbdce609"
+  },
+  "/article/making-react-state-boring-again": {
+    "file": "05-react-state.mp3",
+    "duration": 48.562,
+    "revision": "7a044726569eb18419af851c1b1c492067e27d1242bc993cf2da448e14e2a9fa"
+  },
+  "/article/tracing-a-slow-request-across-go-services": {
+    "file": "06-go-tracing.mp3",
+    "duration": 36.78,
+    "revision": "54aad5395b30ce5d59e8b098827569e69d3999a96f6f1ad93b476b6191552edb"
+  },
+  "/article/what-belongs-in-a-platform-runbook": {
+    "file": "07-platform-runbook.mp3",
+    "duration": 35.605,
+    "revision": "dc009c5cb8e2fece0c25301221078c5844e22956f349ba3e2528871d8576d0b9"
+  },
+  "/article/sizing-a-connection-pool-for-go-workers": {
+    "file": "08-go-connection-pool.mp3",
+    "duration": 45.14,
+    "revision": "130087baba848fa9ebc7b2d908ba23d74c619e926e003753f69d5c7228eaf982"
+  }
+}
