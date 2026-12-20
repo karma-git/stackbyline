@@ -148,15 +148,15 @@ func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *save
 		if len(slug) > 80 {
 			return problem{422, "filename produces a slug longer than 80 characters"}
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,status,published_at)
-   VALUES($1,$2,$3,$4,$5,'',$7,`+gitIndex+`,$8,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
-			uid, d.Title, d.Description, d.Tags, ref, d.Body, html, slug).Scan(&out.ID, &out.Slug, &out.Version)
+		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,related,status,published_at)
+   VALUES($1,$2,$3,$4,$5,'',$7,`+gitIndex+`,$8,$9,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
+			uid, d.Title, d.Description, d.Tags, ref, d.Body, html, slug, d.Related).Scan(&out.ID, &out.Slug, &out.Version)
 		if err == pgx.ErrNoRows {
 			return problem{409, "article address already taken"}
 		}
 	} else {
-		err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,git_source=$5,body_html=$7,search=`+gitIndex+`,
-   version=version+1,updated_at=now() WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body, html).Scan(&out.Version)
+		err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,git_source=$5,body_html=$7,related=$8,search=`+gitIndex+`,
+   version=version+1,updated_at=now() WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body, html, d.Related).Scan(&out.Version)
 	}
 	if err != nil {
 		return err

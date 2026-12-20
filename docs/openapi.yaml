@@ -262,6 +262,7 @@ paths:
     get:
       tags: [Articles]
       summary: Feed ordered by recency or relevance, 20 per page
+      description: To find articles about code, supply repository and path together. An optional symbol narrows the match. All three are case-sensitive and must occur in the same related entry.
       security:
       - session: []
       - token: []
@@ -271,6 +272,15 @@ paths:
         required: false
         schema:
           type: string
+      - name: repository
+        in: query
+        schema: {type: string, example: company/infrastructure}
+      - name: path
+        in: query
+        schema: {type: string, example: kubernetes/karpenter/nodepool.yaml}
+      - name: symbol
+        in: query
+        schema: {type: string, example: consolidateAfter}
       - name: tag
         in: query
         required: false
@@ -302,6 +312,10 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            X-Stackbyline-Related:
+              description: Set to 1 when the server applied the code reference filter
+              schema: {type: string, enum: ['1']}
           content:
             application/json:
               schema:
@@ -1212,9 +1226,24 @@ components:
           format: int64
         following:
           type: boolean
+    CodeReferences:
+      type: array
+      maxItems: 8
+      uniqueItems: true
+      description: Explicit references to code, visible to article readers. Send the full list on updates. Omission clears it.
+      items:
+        type: object
+        required: [repository, path]
+        additionalProperties: false
+        properties:
+          repository: {type: string, description: 'Logical namespace/project, up to 200 bytes', example: company/infrastructure}
+          path: {type: string, description: 'Relative file path with forward slashes, up to 512 bytes', example: kubernetes/karpenter/nodepool.yaml}
+          symbol: {type: string, description: 'Optional identifier, up to 128 bytes', example: consolidateAfter}
     Document:
       type: object
       properties:
+        related:
+          $ref: '#/components/schemas/CodeReferences'
         title:
           type: string
           maxLength: 180
@@ -1231,6 +1260,8 @@ components:
     Post:
       type: object
       properties:
+        related:
+          $ref: '#/components/schemas/CodeReferences'
         require_draft:
           type: boolean
           description: For draft autosaves. Do not unpublish an article promoted since the editor loaded.
@@ -1317,6 +1348,8 @@ components:
     Article:
       type: object
       properties:
+        related:
+          $ref: '#/components/schemas/CodeReferences'
         git:
           type: boolean
           description: Git-backed original. Use export for Markdown and change the source by PR or MR.

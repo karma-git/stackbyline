@@ -26,10 +26,11 @@ type lookup struct {
 	Slug string `json:"slug"`
 }
 type draftFields struct {
-	Title       string   `json:"title"`
-	Description string   `json:"description,omitempty"`
-	Body        string   `json:"body"`
-	Tags        []string `json:"tags,omitempty"`
+	Title       string             `json:"title"`
+	Description string             `json:"description,omitempty"`
+	Body        string             `json:"body"`
+	Tags        []string           `json:"tags,omitempty"`
+	Related     []document.CodeRef `json:"related,omitempty"`
 }
 type createDraft struct {
 	draftFields
@@ -122,7 +123,7 @@ func (s *server) mcpWrite(ctx context.Context, d draftFields, slug string, versi
 			return nil, draftReceipt{}, toolError(err)
 		}
 	}
-	doc := document.Document{Metadata: document.Metadata{Title: d.Title, Description: d.Description, Tags: d.Tags}, Body: d.Body}
+	doc := document.Document{Metadata: document.Metadata{Title: d.Title, Description: d.Description, Tags: d.Tags, Related: d.Related}, Body: d.Body}
 	v, err := s.writeArticle(ctx, c.user, slug, submission{Document: doc, Status: "draft", Version: version}, true, key)
 	if err != nil {
 		return nil, draftReceipt{}, toolError(err)

@@ -46,7 +46,7 @@ func TestGitPublication(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	path := "articles/pools.md"
 	other := "articles/second.md"
-	doc := "---\ntitle: Пулы\ntags: [go]\n---\nПроверка **pooltuning**"
+	doc := "---\ntitle: Пулы\ntags: [go]\nrelated: [{repository: team/app, path: db.go, symbol: SetPoolSize}]\n---\nПроверка **pooltuning**"
 	g := &fakeGit{merge: gitpublish.Merge{SHA: sha, Files: []gitpublish.File{{Path: path}, {Path: other}, {Path: "other/ignored.md"}, {Path: "articles/moved.md", Previous: "articles/old.md"}, {Path: "articles/deleted.md", Removed: true}}}, files: map[string]string{sha + path: doc, sha + other: "---\ntitle: Second\n---\nEnglish"}}
 	conn := &gitConnection{gitpublish.Config{ID: "blog", Project: 42, Provider: "github", Directory: "articles", Author: 2}, g}
 	cfg := Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir(), Translator: tr, git: &gitPublishing{connections: map[string]*gitConnection{"blog": conn}}}
@@ -84,7 +84,10 @@ func TestGitPublication(t *testing.T) {
 	owner.call(t, "PUT", api, object{"title": "attempt", "body": "attempt", "status": "revision", "version": 1}, 409)
 	owner.call(t, "GET", api+"?edit=1", nil, 404)
 	mustContain(t, reader.call(t, "GET", api+"/export", nil, 200), "**pooltuning**", true)
+	mustContain(t, reader.call(t, "GET", api+"/export", nil, 200), "SetPoolSize", true)
 	g.offline = true
+	const linked = "/api/articles?repository=team%2Fapp&path=db.go&symbol=SetPoolSize"
+	mustContain(t, reader.call(t, "GET", linked, nil, 200), "pools", true)
 	reader.call(t, "GET", api, nil, 200)
 	reader.call(t, "GET", api+"/export", nil, 503)
 	mustContain(t, reader.call(t, "GET", "/api/articles/second", nil, 200), "English", true)
@@ -119,7 +122,7 @@ func TestGitPublication(t *testing.T) {
 	g.files[next+path] = doc
 	mustContain(t, hook(), "unchanged", true)
 	g.merge.SHA = strings.Repeat("c", 40)
-	g.files[g.merge.SHA+path] = strings.Replace(doc, "pooltuning", "newmarker", 1)
+	g.files[g.merge.SHA+path] = strings.NewReplacer("pooltuning", "newmarker", "SetPoolSize", "ConfigurePool").Replace(doc)
 	g.base = g.merge.SHA
 	mustContain(t, hook(), "outdated", true)
 	g.base = sha
@@ -127,6 +130,8 @@ func TestGitPublication(t *testing.T) {
 	g.base = ""
 	mustContain(t, hook(), `"version":2`, true)
 	g.offline = true
+	mustContain(t, reader.call(t, "GET", linked, nil, 200), "pools", false)
+	mustContain(t, reader.call(t, "GET", strings.Replace(linked, "SetPoolSize", "ConfigurePool", 1), nil, 200), "pools", true)
 	detail = reader.call(t, "GET", api, nil, 200)
 	g.offline = false
 	mustContain(t, detail, "pooltuning", false)

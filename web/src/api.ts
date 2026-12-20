@@ -34,8 +34,19 @@ export type Doc = {
   title: string;
   description: string;
   tags: string[];
+  related?: { repository: string; path: string; symbol?: string }[];
   body: string;
 };
+export function exportMarkdown(doc: Doc) {
+  const metadata = [
+    "title: " + JSON.stringify(doc.title),
+    "description: " + JSON.stringify(doc.description),
+    "tags: " + JSON.stringify(doc.tags),
+  ];
+  if (doc.related?.length)
+    metadata.push("related: " + JSON.stringify(doc.related));
+  return "---\n" + metadata.join("\n") + "\n---\n" + doc.body;
+}
 export type ArticleText = Pick<Doc, "title" | "description"> & { html: string };
 export type Article = Doc & {
   git?: boolean;

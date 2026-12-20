@@ -17,6 +17,7 @@ import {
 import {
   type Doc,
   type Article,
+  exportMarkdown,
   api,
   useData,
   useSession,
@@ -24,7 +25,7 @@ import {
   notify,
   refresh,
 } from "./api";
-import { Button, Pending } from "./ui";
+import { Button, CodeReferences, Pending } from "./ui";
 import { useTheme } from "./theme";
 const extensions = [
   markdown(),
@@ -55,6 +56,7 @@ function Form({ initial }: { initial?: Article }) {
     title: initial?.title || "",
     description: initial?.description || "",
     tags: initial?.tags || [],
+    related: initial?.related,
     body: initial?.body || "",
   });
   const [tags, setTags] = useState(doc.tags.join(", "));
@@ -165,7 +167,7 @@ function Form({ initial }: { initial?: Article }) {
     )
       return;
     const imported = await api<Doc>("import", "POST", f);
-    patch(imported);
+    patch({ ...imported, related: imported.related });
     setTags(imported.tags.join(", "));
   }
   async function upload(f: File) {
@@ -179,15 +181,7 @@ function Form({ initial }: { initial?: Article }) {
     else patch({ body: doc.body + "\n" + value });
   }
   function download() {
-    const raw =
-      "---\ntitle: " +
-      JSON.stringify(doc.title) +
-      "\ndescription: " +
-      JSON.stringify(doc.description) +
-      "\ntags: " +
-      JSON.stringify(doc.tags) +
-      "\n---\n" +
-      doc.body;
+    const raw = exportMarkdown(doc);
     const url = URL.createObjectURL(new Blob([raw], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
@@ -290,6 +284,12 @@ function Form({ initial }: { initial?: Article }) {
                 .filter(Boolean),
             });
           }}
+        />
+        <CodeReferences
+          related={doc.related}
+          remove={(i) =>
+            patch({ related: doc.related?.filter((_, j) => i !== j) })
+          }
         />
       </div>
       <div className="tools">

@@ -24,6 +24,43 @@ import {
   handleError,
 } from "./api";
 
+export function CodeReferences({
+  related,
+  remove,
+}: {
+  related: Article["related"];
+  remove?: (index: number) => void;
+}) {
+  if (!related?.length) return null;
+  return (
+    <section className="my-4 text-sm" aria-label="Related code">
+      <strong>Related code</strong>
+      <ul className="mt-2 grid gap-2">
+        {related.map(({ repository, path, symbol }, index) => (
+          <li key={index} className="flex items-center justify-between gap-3">
+            <code className="wrap-anywhere">
+              {repository} / {path}
+              {symbol && " · " + symbol}
+            </code>
+            {remove && (
+              <button
+                type="button"
+                className="underline"
+                aria-label={
+                  "Remove reference to " + path + (symbol ? " " + symbol : "")
+                }
+                onClick={() => remove(index)}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const button = cva("btn", {
   variants: {
     variant: {
