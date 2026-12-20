@@ -1,4 +1,5 @@
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 const dir = "showcase-dist";
 const origin = "stackbyline.andrewhorbach.com";
@@ -11,9 +12,22 @@ for (const name of ["theme.js", "theme.css"]) {
   await copyFile("../internal/app/" + name, dir + "/stackbyline-demo/" + name);
 }
 const html = await readFile(dir + "/index.html", "utf8");
+// The published recordings and their player live on gh-pages. A standalone
+// local build needs neither those assets nor a connection to a speech provider.
+const pages = process.env.STACKBYLINE_PAGES_DIR;
+let player = "";
+if (pages) {
+  const library = join(pages, "stackbyline-demo/listen");
+  await access(join(library, "demo.js"));
+  await cp(library, dir + "/stackbyline-demo/listen", { recursive: true });
+  player =
+    '  <script type="module" src="/stackbyline-demo/listen/demo.js"></script>\n';
+}
 await writeFile(
   dir + "/index.html",
-  html.replace("<title>", head + "\n<title>"),
+  html
+    .replace("<title>", head + "\n<title>")
+    .replace("</head>", player + "</head>"),
 );
 await writeFile(dir + "/.nojekyll", "");
 await writeFile(dir + "/CNAME", origin + "\n");

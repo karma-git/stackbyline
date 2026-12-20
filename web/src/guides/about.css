@@ -1,0 +1,237 @@
+.story-page {
+  background: var(--surface);
+  min-height: 100vh;
+}
+.story-head,
+.story-author,
+.story-links,
+.story-links a,
+.story-nav,
+.story-next a,
+.example-head,
+.story-example dl > div,
+.story-example dd,
+.example-head label,
+.sample,
+.sample a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.story-head {
+  position: static;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  width: min(1060px, 94%);
+  margin: auto;
+  padding: 18px 0;
+}
+.story-head .brand {
+  margin-right: auto;
+}
+.story-head .languages {
+  margin: 0;
+}
+.story {
+  width: min(730px, 90%);
+  margin: auto;
+  padding: clamp(18px, 4vw, 48px) 0;
+  font-size: clamp(16px, 1.3vw, 18px);
+  line-height: 1.75;
+}
+.story-nav,
+.story-links,
+.example-head,
+.sample {
+  flex-wrap: wrap;
+}
+.story-nav {
+  gap: 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.story-nav a {
+  padding: 0;
+  border-radius: 0;
+  margin-bottom: -1px;
+  font-weight: 620;
+  font-size: 15px;
+  border-bottom: 2px solid transparent;
+}
+.story-nav a[aria-current],
+.story-nav a:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.story h1 {
+  letter-spacing: -0.045em;
+  margin: 28px 0;
+  font-size: clamp(33px, 5vw, 54px);
+  line-height: 1.09;
+}
+.story-author {
+  width: fit-content;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.story-author:hover strong,
+.story-next a:hover,
+.story-links a:not(.btn):hover,
+.sample a:not(.btn):hover {
+  text-decoration: underline;
+}
+.story small {
+  display: block;
+}
+.story-author img {
+  object-fit: cover;
+  border-radius: 50%;
+}
+.story-intro {
+  letter-spacing: -0.018em;
+  margin: 28px 0;
+  font-size: 1.2em;
+  line-height: 1.57;
+}
+.story h2 {
+  margin: 1.65em 0 0.65em;
+  font-size: 1.55em;
+}
+.story > p + p {
+  margin-top: 1em;
+}
+.story > blockquote {
+  border-left: 3px solid var(--orange);
+  margin: 28px 0;
+  padding-left: 22px;
+  font-size: 1.08em;
+}
+.story .prose {
+  font-size: inherit;
+}
+.story .prose li + li {
+  margin-top: 0.8em;
+}
+.story .prose pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.story-links,
+.sample {
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 630;
+}
+.story-links,
+.story-next {
+  border-top: 1px solid var(--line);
+  margin-top: 36px;
+  padding-top: 24px;
+}
+.story-links,
+.example-head,
+.story-example dl > div {
+  justify-content: space-between;
+}
+.story-next a {
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.story-example {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px 22px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.example-head {
+  padding-bottom: 14px;
+  font-weight: 670;
+}
+.example-head label {
+  color: var(--accent);
+  cursor: pointer;
+  gap: 8px;
+  font-weight: 570;
+}
+.example-head input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.story-example dl > div {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.story-example dl > div:last-child {
+  padding-bottom: 0;
+}
+.story-example dt {
+  font-weight: 550;
+}
+.story-example small {
+  font-family: var(--mono);
+  font-weight: 400;
+  margin-top: 2px;
+}
+.story-example dd {
+  font-size: 14px;
+  gap: 6px;
+}
+.story-example dd:has(.lucide-circle-pause) {
+  color: var(--accent);
+}
+.sample {
+  gap: 14px 26px;
+}
+@media (max-width: 620px) {
+  .story-head {
+    width: 90%;
+    gap: 8px;
+    padding: 12px 0;
+  }
+  .story-head .languages {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .story-nav {
+    gap: 0 15px;
+  }
+  .story-nav a {
+    font-size: 14px;
+  }
+  .story h1 {
+    margin: 22px 0;
+  }
+  .story-example {
+    padding: 16px;
+  }
+  .story-example small {
+    font-size: 12px;
+  }
+  .sample .btn,
+  .sample a {
+    min-height: 42px;
+  }
+}
+@media (max-width: 390px) {
+  .story-nav {
+    gap: 0 11px;
+  }
+  .story-nav a {
+    font-size: 13px;
+  }
+  .story-example {
+    font-size: 14px;
+    padding: 13px;
+  }
+  .story-example dl > div {
+    gap: 6px;
+  }
+  .story-example dd {
+    font-size: 13px;
+    gap: 4px;
+  }
+}

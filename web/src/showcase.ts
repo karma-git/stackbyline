@@ -2,13 +2,15 @@
 import MarkdownIt from "markdown-it";
 import { parse } from "yaml";
 import type { Article, Doc, User } from "./api";
+import { story } from "./guides/story";
+import avatar from "./guides/andrew-horbach.jpg";
 
 const samples = import.meta.glob<string>("../../internal/app/examples/*.md", {
   query: "?raw",
   import: "default",
   eager: true,
 });
-const md = new MarkdownIt({ html: false }).disable("image");
+export const md = new MarkdownIt({ html: false }).disable("image");
 const key = "stackbyline-demo-v1";
 const time = (hours = 0) =>
   new Date(Date.now() - hours * 3600000).toISOString();
@@ -110,8 +112,88 @@ function seed() {
     }[],
   };
 }
+// Project pages are read-only and ship with the site. Keep them out of the
+// tab's editable seed data so returning readers also see updated guides.
+export const maintainer: User = {
+  id: 7,
+  name: "Andrew Horbach",
+  bio: "Product Engineer",
+  role: "author",
+  avatar,
+};
+const sources = import.meta.glob<string>("./guides/{architecture,usage}.*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+export const guides = (["en", "ru"] as const).flatMap((lang, i) => {
+  const text = story[lang];
+  return (["story", "architecture", "usage"] as const).map((page, j) => {
+    const doc =
+      page === "story"
+        ? {
+            title: text.title,
+            description: text.intro,
+            tags: ["stackbyline", "markdown", "ai"],
+            body: [
+              text.story,
+              text.search,
+              text.question,
+              text.answer,
+              text.writing,
+              text.markdown,
+              text.translation,
+              text.choices,
+              text.reason,
+              text.closing,
+            ].join("\n"),
+          }
+        : documentFrom(sources[`./guides/${page}.${lang}.md`]);
+    const at =
+      page === "story" ? "2026-12-19T06:07:19Z" : "2026-12-20T01:54:00Z";
+    const path = page === "story" ? "/about" : "/about/" + page;
+    return {
+      ...doc,
+      id: -1 - j * 2 - i,
+      slug: (page === "story" ? "about" : page) + (i ? "-ru" : ""),
+      showcasePath: path + (i ? "/ru" : ""),
+      author_id: maintainer.id,
+      author: maintainer.name,
+      bio: maintainer.bio,
+      avatar,
+      version: 1,
+      published_at: at,
+      updated_at: at,
+      status: "published",
+      minutes: Math.ceil(doc.body.split(/\s+/).length / 200),
+      html: "",
+      bookmarked: false,
+      voted: false,
+      following: false,
+      votes: 0,
+      comments: 0,
+      discussion: [],
+      page,
+      lang,
+      path,
+    } satisfies Article & {
+      page: typeof page;
+      lang: typeof lang;
+      path: string;
+    };
+  });
+});
 const saved = sessionStorage.getItem(key);
 const db: ReturnType<typeof seed> = saved ? JSON.parse(saved) : seed();
+const directory = [maintainer, ...db.people];
+// Tabs opened before code references shipped still have the original sample.
+if (saved) {
+  const original = db.articles.find((a) => a.id === 1 && a.version === 1);
+  if (original && !original.related) {
+    const sample = documentFrom(samples["../../internal/app/examples/1.md"]);
+    if (original.body === sample.body) original.related = sample.related;
+  }
+}
 type Action = Partial<Doc> & {
   active?: boolean;
   tag?: string;
@@ -151,7 +233,7 @@ export async function request(path: string, method: string, body: unknown) {
     if (method === "PUT") {
       if (
         !input.name?.trim() ||
-        db.people.some(
+        directory.some(
           (p) =>
             p.id !== user.id &&
             p.name.toLowerCase() === input.name!.trim().toLowerCase(),
@@ -185,7 +267,9 @@ export async function request(path: string, method: string, body: unknown) {
     return toggle(input.author ? "author:" + input.author : "tag:" + input.tag);
   if (route === "endorse")
     return toggle("skill:" + input.author + ":" + input.tag);
-  const published = db.articles.filter((a) => a.status === "published");
+  const published = db.articles
+    .filter((a) => a.status === "published")
+    .concat(guides);
   const tags = [...new Set(published.flatMap((a) => a.tags))];
   const topics = tags
     .map((tag) => ({
@@ -198,7 +282,7 @@ export async function request(path: string, method: string, body: unknown) {
   const q = (params.get("q") || "").toLowerCase(),
     tag = params.get("tag");
   if (entity === "people") {
-    const people = db.people.map((p) => ({
+    const people = directory.map((p) => ({
       ...p,
       articles: published.filter((a) => a.author_id === p.id).length,
       following: has("author:" + p.id),
@@ -238,7 +322,7 @@ export async function request(path: string, method: string, body: unknown) {
   if (entity !== "articles")
     throw Error("This feature requires a self-hosted instance.");
   function decorate(a: Article) {
-    const author = db.people.find((p) => p.id === a.author_id)!;
+    const author = directory.find((p) => p.id === a.author_id)!;
     return {
       ...a,
       author: author.name,

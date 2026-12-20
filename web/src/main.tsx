@@ -67,6 +67,7 @@ import { ThemePicker } from "./theme";
 import "./styles.css";
 const showcase = import.meta.env.MODE === "showcase";
 const Router = showcase ? HashRouter : BrowserRouter;
+const About = showcase ? lazy(() => import("./guides/about")) : null;
 const Editor = lazy(() => import("./editor"));
 
 function Brand() {
@@ -562,13 +563,16 @@ function Workspace() {
             <span>
               <b>Interactive demo</b> <span>Changes stay in this tab.</span>
             </span>
-            <a
-              href="https://github.com/karma-git/stackbyline"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              View on GitHub ↗
-            </a>
+            <div className="demo-links">
+              <Link to="/about">About Stackbyline</Link>
+              <a
+                href="https://github.com/karma-git/stackbyline"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub ↗
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -665,6 +669,15 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(
   <Router>
-    <App />
+    {About ? (
+      <Suspense fallback={<Pending />}>
+        <Routes>
+          <Route path="/about/*" element={<About />} />
+          <Route path="*" element={<App />} />
+        </Routes>
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </Router>,
 );
