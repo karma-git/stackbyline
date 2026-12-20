@@ -249,7 +249,9 @@ export function Reactions({
 }
 export function Card({ item: a }: { item: Article }) {
   const draft = a.status === "draft",
-    path = draft ? "/edit/" + a.slug : articlePath(a.slug, a.en_match);
+    guide = import.meta.env.MODE === "showcase" && a.showcasePath,
+    path =
+      guide || (draft ? "/edit/" + a.slug : articlePath(a.slug, a.en_match));
   return (
     <article className="card feed-card">
       <div className="entry">
@@ -270,7 +272,11 @@ export function Card({ item: a }: { item: Article }) {
           <Cover tag={a.tags[0] || "go"} />
         </Link>
       </div>
-      {draft ? (
+      {guide ? (
+        <Link to={guide} className="accent">
+          {guide.endsWith("/ru") ? "Читать статью" : "Read article"} →
+        </Link>
+      ) : draft ? (
         <Link to={path} className="accent">
           Continue editing →
         </Link>
