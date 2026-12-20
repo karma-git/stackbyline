@@ -344,6 +344,8 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && (pattern == "GET /media/{asset}" || pattern == "GET /audio/{asset}"))))
 	}
 	mux.HandleFunc("GET /auth/", http.NotFound)
+	mux.HandleFunc("GET /api/reader", s.handle(s.reader, !c.Public))
+	mux.HandleFunc("GET /api/reader/{slug}", s.handle(s.reader, !c.Public))
 	mux.HandleFunc("GET /api/", http.NotFound)
 	files := web.Files()
 	s.registerDocs(mux, files)

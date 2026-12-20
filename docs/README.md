@@ -74,6 +74,7 @@ The detailed operator notes are in Russian.
 - [Server configuration, access, backup and Helm](operations.md)
 - [Article format and CLI commands](authoring.md)
 - [VS Code and Zed setup and code search](ide.md)
+- [Stackbyline Reader for iOS and Android, static feeds and offline audio](reader.md)
 - [OpenAPI](openapi.yaml) and [MCP permissions](mcp.md)
 - [Translation, narration and background jobs](jobs.md)
 - [Testing and limitations](verification.md)

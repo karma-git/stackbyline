@@ -48,6 +48,7 @@ In [VS Code](editors/vscode) or [Zed](editors/zed), look up articles for a file 
 | --- | --- |
 | Authors | CodeMirror, autosaved drafts, syntax highlighting, Markdown import and export, revision checks |
 | Readers | Full-text search, topic feeds, bookmarks, article discussions and author profiles |
+| [Stackbyline Reader](docs/reader.md) | Expo app for iOS and Android with code highlighting, background narration, offline articles and local bookmarks |
 | Teams | Private access through OIDC or Okta, group checks, moderation and an audit log |
 | Public blogs | Server-rendered articles, RSS, Google, GitHub and Telegram sign-in |
 | Editors and tools | CLI, [Swagger UI](docs/README.md#explore-the-rest-api) at `/docs`, [OpenAPI](docs/openapi.yaml), optional [MCP tools](docs/mcp.md) for search and drafting |

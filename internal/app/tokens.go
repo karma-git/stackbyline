@@ -37,6 +37,10 @@ func (s *server) tokenUser(r *http.Request) (db.User, error) {
 	u := c.user
 	// Only these article endpoints support token access. Management always requires a session.
 	switch r.Pattern {
+	case "GET /api/reader", "GET /api/reader/{slug}", "GET /audio/{asset}":
+		if c.scope == "read" {
+			return u, nil
+		}
 	case "GET /api/articles", "GET /api/articles/{slug}", "GET /api/articles/{slug}/export":
 		return u, nil
 	case "POST /api/articles", "PUT /api/articles/{slug}":

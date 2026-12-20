@@ -10,6 +10,8 @@ The showcase has three paired routes.
 
 The read-only pages appear in the feed, search and maintainer profile. They ship with the showcase bundle. The six editable samples still come from `internal/app/examples`. No records are added to a self-hosted database.
 
+The same build produces `feed.json` for [Stackbyline Reader](../../../docs/reader.md). The feed includes Markdown for all twelve articles. When the Pages checkout is available, a recording appears only if its revision matches the current text. Keep `web/recordings.json` in sync with the MP3 paths, durations and revisions in the Pages playlist.
+
 ## Build and test
 
 For the public site, use a separate checkout of the current `gh-pages` branch. Its `stackbyline-demo/listen` directory contains the existing player and recordings. From the repository root with Node.js 24 and Playwright Chromium installed, run the following.

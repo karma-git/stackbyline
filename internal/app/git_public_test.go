@@ -62,11 +62,17 @@ func TestPublicGitAfterRestart(t *testing.T) {
 		})
 	}
 	readers.Wait()
-	for _, url := range []string{"/", "/?q=pooltuning", "/feed.xml"} {
+	for _, url := range []string{"/", "/?q=pooltuning", "/feed.xml", "/api/reader", "/api/reader/doc"} {
 		mustContain(t, guest.call(t, "GET", url, nil, 200), "Offline article", true)
 	}
+	detail := guest.call(t, "GET", "/api/reader/doc", nil, 200)
+	mustContain(t, detail, "pooltuning", true)
+	mustContain(t, detail, sha, false)
+	mustContain(t, detail, "alert(42)", false)
 	if n := offline.reads.Load(); n != 0 {
 		t.Fatalf("public pages made %d Git reads", n)
 	}
-	start(nil).call(t, "GET", "/article/doc", nil, 503)
+	unconfigured := start(nil)
+	unconfigured.call(t, "GET", "/article/doc", nil, 503)
+	unconfigured.call(t, "GET", "/api/reader/doc", nil, 503)
 }
