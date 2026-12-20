@@ -21,9 +21,10 @@ import (
 const MaxBody = 256 << 10
 
 type Metadata struct {
-	Title       string   `json:"title" yaml:"title"`
-	Description string   `json:"description" yaml:"description"`
-	Tags        []string `json:"tags" yaml:"tags"`
+	Title       string    `json:"title" yaml:"title"`
+	Description string    `json:"description" yaml:"description"`
+	Tags        []string  `json:"tags" yaml:"tags"`
+	Related     []CodeRef `json:"related,omitempty" yaml:"related,omitempty"`
 }
 type Document struct {
 	Metadata `yaml:",inline"`
@@ -58,6 +59,17 @@ func (d *Document) Normalize(publish bool) error {
 		return errors.New("Use at most eight tags")
 	}
 	d.Tags = tags
+	if len(d.Related) > 8 {
+		return errors.New("Use at most eight code references")
+	}
+	for i, ref := range d.Related {
+		if err := ref.Validate(); err != nil {
+			return err
+		}
+		if slices.Contains(d.Related[:i], ref) {
+			return errors.New("Duplicate code reference")
+		}
+	}
 	return nil
 }
 func (d Document) Export() ([]byte, error) {
@@ -86,7 +98,7 @@ func Parse(raw string) (Document, error) {
 		dec := yaml.NewDecoder(strings.NewReader(front.String()))
 		dec.KnownFields(true)
 		if err := dec.Decode(&d.Metadata); err != nil {
-			return d, errors.New("Expected YAML title, description and tags")
+			return d, errors.New("Expected YAML title, description, tags and optional related references")
 		}
 		d.Body = rest
 	}

@@ -20,6 +20,7 @@ try {
     if(process.env.CAPTURE && width===1440)await page.screenshot({path:fileURLToPath(new URL("../../docs/feed.png",import.meta.url))});
     await page.getByRole("link",{name:"Running Karpenter in production"}).click();
     await page.locator(".reader").waitFor();
+    assert.match(await page.getByLabel("Related code").innerText(),/consolidateAfter/);
     await page.getByRole("link",{name:"Edit",exact:true}).click();
     await page.locator(".cm-editor").waitFor();
     if(width===1440){
@@ -29,6 +30,8 @@ try {
     await page.getByLabel("Title",{exact:true}).fill("My demo update");
     await page.getByRole("button",{name:"Update",exact:true}).click();
     await page.getByRole("heading",{name:"My demo update"}).waitFor();
+    const markdown = await page.getByRole("link",{name:"Markdown",exact:true}).getAttribute("href");
+    assert.match(decodeURIComponent(markdown),/consolidateAfter/);
     await page.getByRole("button",{name:"Account"}).click();
     await page.getByRole("menuitem",{name:"Sam Taylor"}).click();
     await page.getByRole("link",{name:"My demo update"}).click();

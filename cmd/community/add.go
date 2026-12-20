@@ -59,7 +59,7 @@ func add(args []string, in io.Reader, out io.Writer) error {
   git log -5 --oneline | community add --title "Recent changes" -
   community add --export --title "Deploy notes" notes.md > article.md
 
-Use a Publish token in COMMUNITY_TOKEN and set COMMUNITY_URL to your Stackbyline server.
+Use a Draft token for drafts or Publish for publishing. Set COMMUNITY_TOKEN and COMMUNITY_URL.
 Each remote call creates a new article. Use community publish -slug SLUG -version N FILE.md to update it.`)
 		flags.PrintDefaults()
 	}
@@ -121,28 +121,34 @@ Each remote call creates a new article. Use community publish -slug SLUG -versio
 		_, err = out.Write(data)
 		return err
 	}
-	return createArticle(out, d, *publish)
+	saved, err := createArticle(d, *publish)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(saved)
 }
 
-func createArticle(out io.Writer, d document.Document, publish bool) error {
+type receipt struct {
+	TranslationURL string `json:"translation_url,omitempty"`
+	ID             int64  `json:"id"`
+	Slug           string `json:"slug"`
+	Version        int    `json:"version"`
+	Status         string `json:"status"`
+	URL            string `json:"url"`
+}
+
+func createArticle(d document.Document, publish bool) (receipt, error) {
 	var result bytes.Buffer
 	status := "draft"
 	if publish {
 		status = "published"
 	}
 	if err := save(&result, d, "", 0, status); err != nil {
-		return err
+		return receipt{}, err
 	}
-	var saved struct {
-		TranslationURL string `json:"translation_url,omitempty"`
-		ID             int64  `json:"id"`
-		Slug           string `json:"slug"`
-		Version        int    `json:"version"`
-		Status         string `json:"status"`
-		URL            string `json:"url"`
-	}
-	if err := json.Unmarshal(result.Bytes(), &saved); err != nil || saved.ID <= 0 || saved.Slug == "" || saved.Version < 1 {
-		return errors.New("unexpected response from Stackbyline. Check COMMUNITY_URL and your articles before retrying")
+	var saved receipt
+	if err := json.Unmarshal(result.Bytes(), &saved); err != nil || saved.ID <= 0 || !validSlug.MatchString(saved.Slug) || saved.Version < 1 {
+		return receipt{}, errors.New("unexpected response from Stackbyline. Check COMMUNITY_URL and your articles before retrying")
 	}
 	path := "/edit/"
 	saved.Status = status
@@ -150,5 +156,5 @@ func createArticle(out io.Writer, d document.Document, publish bool) error {
 		path = "/article/"
 	}
 	saved.URL = strings.TrimSuffix(os.Getenv("COMMUNITY_URL"), "/") + path + url.PathEscape(saved.Slug)
-	return json.NewEncoder(out).Encode(saved)
+	return saved, nil
 }

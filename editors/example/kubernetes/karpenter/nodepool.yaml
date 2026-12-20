@@ -1,0 +1,7 @@
+# Extract from the Stackbyline demo article "Running Karpenter in production".
+# Open editors/example as the project root and select consolidateAfter.
+disruption:
+  consolidationPolicy: WhenEmpty
+  consolidateAfter: 10m
+  budgets:
+    - nodes: "10%"

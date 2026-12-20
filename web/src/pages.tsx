@@ -13,6 +13,7 @@ import {
   type Person,
   type Article,
   type Skill,
+  exportMarkdown,
   handleError,
   mutate,
   time,
@@ -20,7 +21,7 @@ import {
   useSession,
   topicPath,
 } from "./api";
-import { Articles } from "./ui";
+import { Articles, CodeReferences } from "./ui";
 import { Byline, Button, Empty, Follow, Pending, Reactions, Tags } from "./ui";
 import { Avatar } from "./art";
 import { AvatarEditor } from "./avatar-editor";
@@ -204,16 +205,7 @@ export function ArticlePage() {
           href={
             import.meta.env.MODE === "showcase"
               ? "data:text/markdown;charset=utf-8," +
-                encodeURIComponent(
-                  "---\ntitle: " +
-                    JSON.stringify(a.title) +
-                    "\ndescription: " +
-                    JSON.stringify(a.description) +
-                    "\ntags: " +
-                    JSON.stringify(a.tags) +
-                    "\n---\n" +
-                    a.body,
-                )
+                encodeURIComponent(exportMarkdown(a))
               : "/api/articles/" +
                 slug +
                 "/export" +
@@ -322,6 +314,7 @@ export function ArticlePage() {
           ref={article}
           dangerouslySetInnerHTML={{ __html: text.html }}
         />
+        <CodeReferences related={a.related} />
         <Reactions item={a} english={english} />
       </article>
       <section id="discussion" className="card discussion">

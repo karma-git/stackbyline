@@ -86,7 +86,7 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 		return out, err
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		args := []any{uid, in.Title, in.Description, in.Tags, in.Body, html, in.Status}
+		args := []any{uid, in.Title, in.Description, in.Tags, in.Body, html, in.Status, in.Related}
 		if slug == "" {
 			if in.Version != 0 {
 				return conflict
@@ -116,8 +116,8 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 				}
 			}
 			out.Slug = slugify(in.Title)
-			err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,body_md,body_html,status,published_at,slug)
-    VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $7='published' THEN now() END,$8) RETURNING id,version`, append(args, out.Slug)...).Scan(&out.ID, &out.Version)
+			err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,body_md,body_html,status,related,published_at,slug)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $7='published' THEN now() END,$9) RETURNING id,version`, append(args, out.Slug)...).Scan(&out.ID, &out.Version)
 		} else if pending {
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET pending_version=coalesce(pending_version,version)+1
@@ -128,9 +128,9 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			}
 		} else {
 			out.Slug = slug
-			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,
+			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,related=$8,
     published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=coalesce(pending_version,version)+1,pending_version=NULL
-    WHERE git_source IS NULL AND author_id=$1 AND slug=$8 AND coalesce(pending_version,version)=$9 AND status<>'archived' AND (NOT $10::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
+    WHERE git_source IS NULL AND author_id=$1 AND slug=$9 AND coalesce(pending_version,version)=$10 AND status<>'archived' AND (NOT $11::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
@@ -223,8 +223,8 @@ type articleDocument struct {
 func (s *server) readArticle(ctx context.Context, uid int64, slug string) (articleDocument, error) {
 	d := articleDocument{Slug: slug}
 	var ref *gitRef
-	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,body_md,version,status,git_source FROM articles
- WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version, &d.Status, &ref)
+	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,related,body_md,version,status,git_source FROM articles
+ WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version, &d.Status, &ref)
 	if err == nil && ref != nil {
 		d.Body, err = s.gitBody(ctx, ref)
 	}
@@ -249,7 +249,7 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 		d.Document, d.Status, v, err = s.workingCopy(r, u)
 		d.Version = v.Version
 	} else if r.URL.Query().Get("lang") == "en" {
-		err = s.pool.QueryRow(r.Context(), `SELECT e.title,e.description,a.tags,e.body_md,e.version FROM articles a JOIN translations e ON e.article_id=a.id AND e.version=a.english_version WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&d.Title, &d.Description, &d.Tags, &d.Body, &d.Version)
+		err = s.pool.QueryRow(r.Context(), `SELECT e.title,e.description,a.tags,a.related,e.body_md,e.version FROM articles a JOIN translations e ON e.article_id=a.id AND e.version=a.english_version WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version)
 	} else {
 		d, err = s.readArticle(r.Context(), u.ID, slug)
 	}
@@ -288,19 +288,29 @@ func (s *server) listContext(ctx context.Context, query string, args ...any) ([]
 }
 func (s *server) feed(w http.ResponseWriter, r *http.Request, u db.User) error {
 	q := r.URL.Query()
-	data, err := s.searchArticles(r.Context(), u, articleFilter{Q: q.Get("q"), Tag: q.Get("tag"), Author: number(q.Get("author")), Offset: number(q.Get("offset")), View: q.Get("view")})
+	data, err := s.searchArticles(r.Context(), u, articleFilter{
+		Q: q.Get("q"), Tag: q.Get("tag"), Author: number(q.Get("author")), Offset: number(q.Get("offset")), View: q.Get("view"),
+		Repository: q.Get("repository"), Path: q.Get("path"), Symbol: q.Get("symbol"),
+	})
 	if err != nil {
 		return err
+	}
+	if q.Get("repository") != "" {
+		// Older servers ignore unknown parameters and would return the entire feed.
+		w.Header().Set("X-Stackbyline-Related", "1")
 	}
 	return reply(w, data)
 }
 
 type articleFilter struct {
-	Q      string `json:"q,omitempty"`
-	Tag    string `json:"tag,omitempty"`
-	View   string `json:"view,omitempty" jsonschema:"latest popular following saved or drafts (own only)"`
-	Author int64  `json:"author,omitempty"`
-	Offset int64  `json:"offset,omitempty"`
+	Q          string `json:"q,omitempty"`
+	Tag        string `json:"tag,omitempty"`
+	View       string `json:"view,omitempty" jsonschema:"latest popular following saved or drafts (own only)"`
+	Author     int64  `json:"author,omitempty"`
+	Offset     int64  `json:"offset,omitempty"`
+	Repository string `json:"repository,omitempty" jsonschema:"Exact repository name such as team/project. Requires path."`
+	Path       string `json:"path,omitempty" jsonschema:"Exact repository-relative path. Requires repository."`
+	Symbol     string `json:"symbol,omitempty" jsonschema:"Optional exact symbol within the specified repository and path."`
 }
 
 func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter) ([]json.RawMessage, error) {
@@ -319,6 +329,16 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 		order = "votes DESC,comments DESC," + order
 	}
 	args := []any{u.ID, f.Tag, f.Author, strings.TrimSpace(f.Q), max(0, min(f.Offset, 100000))}
+	if f.Repository != "" || f.Path != "" || f.Symbol != "" {
+		ref := document.CodeRef{Repository: f.Repository, Path: f.Path, Symbol: f.Symbol}
+		if err := ref.Validate(); err != nil {
+			return nil, problem{422, err.Error()}
+		}
+		// One object must contain all requested fields. Omitting symbol matches
+		// both file-level notes and notes about a particular symbol in that file.
+		filter += " AND a.related @> $6::jsonb"
+		args = append(args, []document.CodeRef{ref})
+	}
 	if len(f.Q) > 256 {
 		return nil, bad
 	}
@@ -352,7 +372,7 @@ func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) erro
 	var ready bool
 	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item),a.git_source,octet_length(a.body_html)>0
  FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+`
- CROSS JOIN LATERAL (SELECT `+columns+`,a.title,a.description,a.git_source IS NOT NULL git,
+ CROSS JOIN LATERAL (SELECT `+columns+`,a.title,a.description,coalesce(a.related,'[]'::jsonb) related,a.git_source IS NOT NULL git,
  CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
  'title',e.title,'description',e.description,'html',e.body_html) END english,
  a.body_html html,a.body_md body, EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following,

@@ -59,7 +59,7 @@ bin/community add internal/app/examples/5.md
 unset COMMUNITY_TOKEN
 ```
 
-Use a Publish token for this example. The command creates a new draft each time. Use the [versioned update command](authoring.md#обновление-статьи) for subsequent edits.
+Use a Draft token for this example. The command creates a new draft each time. Use the [versioned update command](authoring.md#обновление-статьи) for subsequent edits.
 
 ## Development
 
@@ -73,6 +73,7 @@ The detailed operator notes are in Russian.
 
 - [Server configuration, access, backup and Helm](operations.md)
 - [Article format and CLI commands](authoring.md)
+- [VS Code and Zed setup and code search](ide.md)
 - [OpenAPI](openapi.yaml) and [MCP permissions](mcp.md)
 - [Translation, narration and background jobs](jobs.md)
 - [Testing and limitations](verification.md)
@@ -83,5 +84,6 @@ The detailed operator notes are in Russian.
 - [0002 — Short notes without a separate social feed](adr/0002-short-notes-and-social-feed.md)
 - [0003 — Passwordless sign-in and account security (proposed)](adr/0003-passwordless-sign-in.md)
 - [0005 — GitHub and GitLab publishing after merge (proposed)](adr/0005-git-publishing.md)
+- [0006 — Code-aware article search and notes in VS Code and Zed (proposed)](adr/0006-ide-integrations.md)
 
 [HTML](email/sign-in.html) and [plain text](email/sign-in.txt) previews for ADR-0003 use a fictional sign-in code. They are design samples only. Email delivery is not enabled.

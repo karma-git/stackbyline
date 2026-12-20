@@ -21,6 +21,13 @@ function documentFrom(text: string): Doc {
     title: String(fields?.title ?? ""),
     description: String(fields?.description ?? ""),
     tags: Array.isArray(fields?.tags) ? fields.tags.map(String) : [],
+    related: Array.isArray(fields?.related)
+      ? fields.related.slice(0, 8).map((ref: Record<string, unknown>) => ({
+          repository: String(ref?.repository ?? ""),
+          path: String(ref?.path ?? ""),
+          symbol: ref?.symbol ? String(ref.symbol) : undefined,
+        }))
+      : undefined,
     body: text.slice(match?.[0].length ?? 0),
   };
 }
@@ -306,6 +313,7 @@ export async function request(path: string, method: string, body: unknown) {
     title: input.title ?? "",
     description: input.description ?? "",
     tags: input.tags ?? [],
+    related: input.related,
     body: input.body ?? "",
     status: input.status ?? "draft",
     author: user.name,
