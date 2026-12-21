@@ -93,11 +93,20 @@ The detailed operator notes are in Russian.
 
 ## Architecture decisions
 
+### Platform and accounts
+
 - [0001 — Engineering Community Platform](adr/0001-engineering-community-platform.md)
 - [0002 — Short notes without a separate social feed](adr/0002-short-notes-and-social-feed.md)
 - [0003 — Passwordless sign-in and account security (proposed)](adr/0003-passwordless-sign-in.md)
+
+[HTML](email/sign-in.html) and [plain text](email/sign-in.txt) previews for ADR-0003 use a fictional sign-in code. They are design samples only. Email delivery is not enabled.
+
+### Publishing and editor integrations
+
 - [0005 — GitHub and GitLab publishing after merge (proposed)](adr/0005-git-publishing.md)
 - [0006 — Code-aware article search and notes in VS Code and Zed (proposed)](adr/0006-ide-integrations.md)
 - [0007 — Validating Git articles in editors, the CLI, CI and Stackbyline (opt-in v1)](adr/0007-git-article-validation.md)
 
-[HTML](email/sign-in.html) and [plain text](email/sign-in.txt) previews for ADR-0003 use a fictional sign-in code. They are design samples only. Email delivery is not enabled.
+### Background jobs
+
+- [0009 — Delivering background jobs through PostgreSQL, NATS JetStream or Kafka (proposed)](adr/0009-job-queues.md)
