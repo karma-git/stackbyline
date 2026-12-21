@@ -99,5 +99,6 @@ The detailed operator notes are in Russian.
 - [0005 — GitHub and GitLab publishing after merge (proposed)](adr/0005-git-publishing.md)
 - [0006 — Code-aware article search and notes in VS Code and Zed (proposed)](adr/0006-ide-integrations.md)
 - [0007 — Validating Git articles in editors, the CLI, CI and Stackbyline (opt-in v1)](adr/0007-git-article-validation.md)
+- [0008 — Mirroring Stackbyline publications to GitLab (proposed)](adr/0008-git-mirroring.md)
 
 [HTML](email/sign-in.html) and [plain text](email/sign-in.txt) previews for ADR-0003 use a fictional sign-in code. They are design samples only. Email delivery is not enabled.
