@@ -107,10 +107,11 @@ export function Follow({
 }: {
   author?: number;
   tag?: string;
-  active: boolean;
+  active?: boolean;
   small?: boolean;
 }) {
-  if (useSession().user.id === author) return null;
+  const { features, user } = useSession();
+  if (!features.social || user.id === author) return null;
   const label = (active ? "Unfollow " : "Follow ") + (tag || "author");
   return (
     <Button
@@ -146,6 +147,7 @@ export function PersonRow({
   person: Person;
   compact?: boolean;
 }) {
+  const { features } = useSession();
   return (
     <div className="person-row">
       <Link to={"/people/" + p.id}>
@@ -155,7 +157,8 @@ export function PersonRow({
           <small>{compact ? p.bio || p.articles + " articles" : p.bio}</small>
           {!compact && (
             <small>
-              {p.articles} articles · {p.followers} followers{" "}
+              {p.articles} articles
+              {features.social && <> · {p.followers} followers</>}{" "}
               {p.karma != null && "· " + p.karma + " karma"}
             </small>
           )}
@@ -210,31 +213,37 @@ export function Reactions({
   item: Article;
   english?: boolean;
 }) {
-  const { user } = useSession();
+  const { user, features } = useSession();
   const change = (name: string, active: boolean) =>
     mutate("articles/" + a.id + "/" + name, { active }).catch(handleError);
   return (
     <div className="reactions">
-      <button
-        className={a.voted ? "liked" : ""}
-        aria-label={
-          (a.voted ? "Remove appreciation" : "Mark as helpful") + ", " + a.votes
-        }
-        title={a.author_id === user.id ? "Appreciations" : "Helpful"}
-        aria-pressed={a.voted}
-        disabled={a.author_id === user.id}
-        onClick={() => change("vote", !a.voted)}
-      >
-        <Heart fill={a.voted ? "currentColor" : "none"} />
-        {a.votes}
-      </button>
-      <Link
-        to={articlePath(a.slug, english) + "#discussion"}
-        aria-label={a.comments + " comments"}
-      >
-        <MessageSquare />
-        {a.comments}
-      </Link>
+      {features.social && (
+        <button
+          className={a.voted ? "liked" : ""}
+          aria-label={
+            (a.voted ? "Remove appreciation" : "Mark as helpful") +
+            ", " +
+            a.votes
+          }
+          title={a.author_id === user.id ? "Appreciations" : "Helpful"}
+          aria-pressed={a.voted}
+          disabled={a.author_id === user.id}
+          onClick={() => change("vote", !a.voted)}
+        >
+          <Heart fill={a.voted ? "currentColor" : "none"} />
+          {a.votes}
+        </button>
+      )}
+      {features.comments && (
+        <Link
+          to={articlePath(a.slug, english) + "#discussion"}
+          aria-label={a.comments + " comments"}
+        >
+          <MessageSquare />
+          {a.comments}
+        </Link>
+      )}
       <span>{a.minutes} min read</span>
       <button
         className={"ml-auto " + (a.bookmarked ? "liked" : "")}

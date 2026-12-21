@@ -95,14 +95,15 @@ async function demo(subject: string, destination = "/") {
   location.assign(destination);
 }
 function SignIn({ session }: { session: Session }) {
-  const { demo: isDemo, privacy } = session;
+  const { privacy, features } = session;
+  const { demo: isDemo, public_read } = features;
   const disabled = !isDemo && !session.logins.length;
   const destination = /^\/(edit|translations)\/[a-z0-9-]+$/.test(
     location.pathname,
   )
     ? location.pathname
     : "/";
-  const publicLogin = session.public && !isDemo && !disabled;
+  const publicLogin = public_read && !isDemo && !disabled;
   useEffect(() => {
     if (publicLogin) {
       const query =
@@ -176,7 +177,8 @@ function SignIn({ session }: { session: Session }) {
   );
 }
 function Account() {
-  const { user, demo: isDemo, privacy, git_imports } = useSession();
+  const { user, privacy, git_imports, features } = useSession();
+  const { demo: isDemo } = features;
   const navigate = useNavigate();
   return (
     <Menu.Root>
@@ -193,7 +195,7 @@ function Account() {
             <UserRound />
             My profile
           </Menu.Item>
-          {git_imports && (
+          {features.git && git_imports && (
             <Menu.Item onSelect={() => navigate("/git-imports")}>
               <GitMerge />
               Git imports
@@ -256,7 +258,8 @@ function Account() {
   );
 }
 function Nav({ topics }: { topics: Topic[] }) {
-  const { user, demo, public: visible, translation } = useSession();
+  const { user, features } = useSession();
+  const { demo, public_read: visible, translation } = features;
   const nav = [
     ["/", "Home", House],
     ["/topics", "Topics", Hash],
@@ -280,18 +283,22 @@ function Nav({ topics }: { topics: Topic[] }) {
           <Languages /> Translations
         </NavLink>
       )}
-      <hr />
-      <h3>My topics</h3>
-      {selected.map(({ tag }) => (
-        <NavLink key={tag} to={topicPath(tag)}>
-          <span style={{ color: tagColor(tag) }}>#</span>
-          {tag}
-        </NavLink>
-      ))}
-      <Link className="browse" to="/topics">
-        <Compass />
-        Explore topics
-      </Link>
+      {features.social && (
+        <>
+          <hr />
+          <h3>My topics</h3>
+          {selected.map(({ tag }) => (
+            <NavLink key={tag} to={topicPath(tag)}>
+              <span style={{ color: tagColor(tag) }}>#</span>
+              {tag}
+            </NavLink>
+          ))}
+          <Link className="browse" to="/topics">
+            <Compass />
+            Explore topics
+          </Link>
+        </>
+      )}
       <div className="private">
         {visible ? <Rss /> : <LockKeyhole />}
         {demo ? (
@@ -387,7 +394,7 @@ function Header({ topics }: { topics: Topic[] }) {
 
 function Right({ topics }: { topics: Topic[] }) {
   const { data } = useData<Person[]>("people");
-  const { ranking } = useSession();
+  const { ranking } = useSession().features;
   return (
     <aside aria-label="Discover" className="right">
       <section className="card">
@@ -427,11 +434,14 @@ function Feed({ topics }: { topics: Topic[] }) {
   const { pathname } = useLocation();
   const { tag } = useParams();
   const [params] = useSearchParams();
-  const view = params.get("view") || "latest";
+  const { features } = useSession();
+  const view = (features.social && params.get("view")) || "latest";
   const q = params.get("q") || "";
   const home = pathname === "/";
   const title = home
-    ? "Community feed"
+    ? features.social
+      ? "Community feed"
+      : "Articles"
     : tag
       ? "#" + tag
       : pathname === "/drafts"
@@ -451,7 +461,7 @@ function Feed({ topics }: { topics: Topic[] }) {
         <h1>{title}</h1>
         {tag && <Follow tag={tag} active={!!item?.following} />}
       </div>
-      {home && (
+      {home && features.social && (
         <div className="tabs">
           {tabs.map(([v, name, Icon]) => (
             <Link
@@ -557,8 +567,8 @@ function Directory({ topics }: { topics: Topic[] }) {
 function Workspace() {
   const { data: topics = [], error } = useData<Topic[]>("topics");
   const { pathname } = useLocation();
-  const { user, translation, git_imports } = useSession();
-  const canTranslate = translation && user.role !== "member";
+  const { user, git_imports, features } = useSession();
+  const canTranslate = features.translation && user.role !== "member";
   const wide =
     pathname === "/write" ||
     pathname.startsWith("/edit/") ||
@@ -625,7 +635,7 @@ function Workspace() {
                 <Route path="/translations" element={<Translations />} />
               )}
               <Route path="/tokens" element={<Tokens />} />
-              {git_imports && (
+              {features.git && git_imports && (
                 <Route path="/git-imports" element={<GitImports />} />
               )}
               <Route path="/audit" element={<Audit />} />

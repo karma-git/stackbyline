@@ -30,7 +30,7 @@ func TestPublicGitAfterRestart(t *testing.T) {
 	}
 	start := func(provider gitpublish.Provider) client {
 		t.Helper()
-		cfg := Config{Public: true, DefaultRole: "member", Origin: "https://example.test", Media: t.TempDir()}
+		cfg := Config{Reader: true, Public: true, DefaultRole: "member", Origin: "https://example.test", Media: t.TempDir()}
 		if provider != nil {
 			cfg.git = &gitPublishing{connections: map[string]*gitConnection{"blog": {source, provider}}}
 		}
@@ -73,6 +73,10 @@ func TestPublicGitAfterRestart(t *testing.T) {
 		t.Fatalf("public pages made %d Git reads", n)
 	}
 	unconfigured := start(nil)
-	unconfigured.call(t, "GET", "/article/doc", nil, 503)
-	unconfigured.call(t, "GET", "/api/reader/doc", nil, 503)
+	unconfigured.call(t, "GET", "/article/doc", nil, 404)
+	unconfigured.call(t, "GET", "/api/reader/doc", nil, 404)
+	for _, url := range []string{"/", "/?q=pooltuning", "/feed.xml", "/api/reader"} {
+		mustContain(t, unconfigured.call(t, "GET", url, nil, 200), "Offline article", false)
+	}
+	mustContain(t, start(offline).call(t, "GET", "/article/doc", nil, 200), "Offline article", true)
 }

@@ -29,6 +29,11 @@ func (s *server) authenticate(r *http.Request) (credential, error) {
 }
 
 func (s *server) tokenUser(r *http.Request) (db.User, error) {
+	// The website uses sessions (or guest access). Mobile background
+	// playback uses a bearer token, including for previously saved URLs.
+	if !s.Reader && r.Pattern == "GET /audio/{asset}" {
+		return db.User{}, missing
+	}
 	c, err := s.authenticate(r)
 	if err != nil {
 		return db.User{}, err

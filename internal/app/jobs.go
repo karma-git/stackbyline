@@ -46,6 +46,23 @@ type publisher interface {
 	Publish(context.Context, int64) error
 }
 
+// A disabled provider must not monopolize the front of the outbox or
+// consume attempts. Jobs which need a disabled Git source also stay queued.
+const runnableJobs = ` FROM editorial_jobs j JOIN articles a ON a.id=j.article_id
+ WHERE j.state='queued' AND (a.git_source IS NULL OR a.git_source->>'source'=ANY(@sources::text[]))
+ AND ((j.kind='translation' AND @translation)
+   OR (j.kind='speech' AND @speech AND (j.lang='ru' OR @translation))) `
+
+func (c Config) jobOptions() pgx.NamedArgs {
+	var sources []string
+	if c.git != nil {
+		for _, connection := range c.git.connections {
+			sources = append(sources, connection.Source())
+		}
+	}
+	return pgx.NamedArgs{"sources": sources, "translation": c.Translator != nil, "speech": c.Speech != nil}
+}
+
 func (s *server) dispatch(ctx context.Context, b publisher) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -53,7 +70,8 @@ func (s *server) dispatch(ctx context.Context, b publisher) (bool, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var id int64
 		err := tx.QueryRow(ctx, `SELECT job_id FROM job_outbox WHERE sent_at IS NULL
- ORDER BY job_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id)
+ AND job_id IN (SELECT j.id`+runnableJobs+`)
+ ORDER BY job_id LIMIT 1 FOR UPDATE SKIP LOCKED`, s.jobOptions()).Scan(&id)
 		if err == pgx.ErrNoRows {
 			return nil
 		}
@@ -81,10 +99,17 @@ func (s *server) processJob(ctx context.Context, id int64) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var j job
 		var attempts int
-		err := tx.QueryRow(ctx, `SELECT article_id,version,kind,lang,profile,attempts FROM editorial_jobs
- WHERE id=$1 AND state='queued' FOR UPDATE`, id).Scan(&j.Article, &j.Version, &j.Kind, &j.Lang, &j.Profile, &attempts)
+		opts := s.jobOptions()
+		opts["id"] = id
+		err := tx.QueryRow(ctx, `SELECT j.article_id,j.version,j.kind,j.lang,j.profile,j.attempts`+runnableJobs+`
+ AND j.id=@id FOR UPDATE OF j`, opts).Scan(&j.Article, &j.Version, &j.Kind, &j.Lang, &j.Profile, &attempts)
 		if err == pgx.ErrNoRows {
-			return nil
+			// A delivery from before a restart can already be in JetStream.
+			// Re-arm the durable outbox before acknowledging a paused job.
+			// Completed duplicates and unknown IDs need no action.
+			_, err = tx.Exec(ctx, `UPDATE job_outbox SET sent_at=NULL
+ WHERE job_id=$1 AND EXISTS (SELECT FROM editorial_jobs WHERE id=$1 AND state='queued')`, id)
+			return err
 		}
 		if err != nil {
 			return err
@@ -164,8 +189,7 @@ func (s *server) jobMetrics(w http.ResponseWriter, r *http.Request, u db.User) e
 		return forbidden
 	}
 	var seconds float64
-	if err := s.pool.QueryRow(r.Context(), `SELECT COALESCE(extract(epoch FROM now()-min(queued_at)),0)
- FROM editorial_jobs WHERE state='queued'`).Scan(&seconds); err != nil {
+	if err := s.pool.QueryRow(r.Context(), `SELECT COALESCE(extract(epoch FROM now()-min(j.queued_at)),0)`+runnableJobs, s.jobOptions()).Scan(&seconds); err != nil {
 		return err
 	}
 	return reply(w, object{"oldest_pending_seconds": seconds})
@@ -173,6 +197,9 @@ func (s *server) jobMetrics(w http.ResponseWriter, r *http.Request, u db.User) e
 
 // The web process never waits for a broker connection.
 func RunJobs(ctx context.Context, c Config, pool *pgxpool.Pool) {
+	if c.Translator == nil && c.Speech == nil {
+		return
+	}
 	s := server{Config: c, pool: pool}
 	for ctx.Err() == nil {
 		b, err := delivery.Connect(ctx, c.NATS)

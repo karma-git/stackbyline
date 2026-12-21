@@ -15,12 +15,31 @@ helm lint deploy/helm
 При отсутствии TEST_DATABASE_URL интеграционные проверки пропускаются. Для браузерного сценария запустите деморежим на отдельной тестовой базе. Этот сценарий публикует статьи и меняет социальные действия демопользователей.
 
 ```sh
+ENABLE_GRAVATAR=true ENABLE_MCP=true docker compose --env-file demo.env up --build -d
 cd web
 npx playwright install chromium
 npm test
 ```
 
 Можно задать CHROMIUM с путём до системного браузера и TEST_ORIGIN для другого адреса. Владелец запускает [интеграционный workflow](../.github/workflows/ci.yml) вручную на main.
+
+## Проверка конфигурации
+
+Соберите бинарники и задайте `TEST_DATABASE_URL`, как выше. `TestMinimalInstance` загружает [пример YAML](../stackbyline.example.yaml), подменяет OIDC локальным HTTPS-сервером и проверяет запуск без NATS, CSP, REST, MCP, Swagger и 404 для выключенных функций. Остальные проверки используют ту же БД до и после смены флагов.
+
+```sh
+go test -count=1 -race -run 'TestStartup|TestMinimalInstance|TestFeatureRestarts|TestSuspendGuestRead|TestMixedJobsAfterRestart' ./internal/app
+docker compose --env-file demo.env config -q
+helm template team deploy/helm --set features.ENABLE_MCP=true --set features.ENABLE_COMMENTS=false
+```
+
+Проверка интерфейса использует локальный демовход вместо IdP. На отдельной тестовой базе запустите сервер и во втором терминале выполните тесты.
+
+```sh
+DATABASE_URL="$TEST_DATABASE_URL" bin/server --demo --enable-mcp --listen=127.0.0.1:35494 --base-url=http://127.0.0.1:35494
+# Во втором терминале
+TEST_MINIMAL=1 TEST_ORIGIN=http://127.0.0.1:35494 npm --prefix web test -- minimal.spec.ts docs.spec.ts mcp.spec.ts
+```
 
 ## Проверка статей из Git
 

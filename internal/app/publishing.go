@@ -223,7 +223,7 @@ type articleDocument struct {
 func (s *server) readArticle(ctx context.Context, uid int64, slug string) (articleDocument, error) {
 	d := articleDocument{Slug: slug}
 	var ref *gitRef
-	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,related,body_md,version,status,git_source FROM articles
+	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,related,body_md,version,status,git_source FROM `+s.articleSource()+` a
  WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version, &d.Status, &ref)
 	if err == nil && ref != nil {
 		d.Body, err = s.gitBody(ctx, ref)
@@ -249,7 +249,10 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 		d.Document, d.Status, v, err = s.workingCopy(r, u)
 		d.Version = v.Version
 	} else if r.URL.Query().Get("lang") == "en" {
-		err = s.pool.QueryRow(r.Context(), `SELECT e.title,e.description,a.tags,a.related,e.body_md,e.version FROM articles a JOIN translations e ON e.article_id=a.id AND e.version=a.english_version WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version)
+		if s.Translator == nil {
+			return missing
+		}
+		err = s.pool.QueryRow(r.Context(), `SELECT e.title,e.description,a.tags,a.related,e.body_md,e.version FROM `+s.articleSource()+` a JOIN translations e ON e.article_id=a.id AND e.version=a.english_version WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version)
 	} else {
 		d, err = s.readArticle(r.Context(), u.ID, slug)
 	}
@@ -268,12 +271,54 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 }
 
 const englishJoin = ` LEFT JOIN translations e ON a.status='published' AND e.article_id=a.id AND e.version=a.english_version `
-const columns = `a.id,a.slug,a.tags,a.version,a.status,a.published_at,a.updated_at,
- a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, greatest(1,ceil(coalesce((a.git_source->>'length')::int,length(a.body_md))/1100.0)) minutes,
- (SELECT count(*) FROM votes WHERE article_id=a.id) votes,
- (SELECT count(*) FROM comments WHERE article_id=a.id AND NOT hidden) comments,
- EXISTS(SELECT FROM votes WHERE article_id=a.id AND user_id=$1) voted,
+
+// Only server-owned SQL fragments are composed here. Filtering before joins,
+// counts and pagination also hides disabled Git originals from search and RSS.
+func (c Config) articleSource() string {
+	if c.git == nil {
+		return "(SELECT * FROM articles WHERE git_source IS NULL)"
+	}
+	return "articles"
+}
+
+// Keep approved versions and their asset links intact across restarts.
+func (c Config) publishedEnglish() string {
+	if c.Translator == nil {
+		return englishJoin + " AND false "
+	}
+	return englishJoin
+}
+
+func (c Config) articleColumns(detail bool) string {
+	cols := `a.id,a.slug,a.tags,a.version,a.status,a.published_at,a.updated_at,
+ a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar,
+ greatest(1,ceil(coalesce((a.git_source->>'length')::int,length(a.body_md))/1100.0)) minutes,
  EXISTS(SELECT FROM bookmarks WHERE article_id=a.id AND user_id=$1) bookmarked`
+	if c.Social {
+		cols += `,(SELECT count(*) FROM votes WHERE article_id=a.id) votes,
+ EXISTS(SELECT FROM votes WHERE article_id=a.id AND user_id=$1) voted`
+		if detail {
+			cols += `,EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following`
+		}
+	}
+	if c.Comments {
+		cols += `,(SELECT count(*) FROM comments WHERE article_id=a.id AND NOT hidden) comments`
+		if detail {
+			cols += `,COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_id',c.author_id,'name',p.name,
+ 'avatar',(SELECT path FROM avatars WHERE user_id=p.id),
+ 'body',c.body,'at',c.created_at) ORDER BY c.id) FROM comments c JOIN users p ON c.author_id=p.id
+ WHERE c.article_id=a.id AND NOT hidden),'[]') discussion`
+		}
+	}
+	if detail && c.git != nil {
+		cols += ",a.git_source IS NOT NULL git"
+	}
+	if detail && c.Translator != nil {
+		cols += `,CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
+ 'title',e.title,'description',e.description,'html',e.body_html) END english`
+	}
+	return cols
+}
 
 // Serialize SQL projections without materializing the Markdown of every feed item.
 func (s *server) list(r *http.Request, query string, args ...any) ([]json.RawMessage, error) {
@@ -305,7 +350,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request, u db.User) error {
 type articleFilter struct {
 	Q          string `json:"q,omitempty"`
 	Tag        string `json:"tag,omitempty"`
-	View       string `json:"view,omitempty" jsonschema:"latest popular following saved or drafts (own only)"`
+	View       string `json:"view,omitempty"`
 	Author     int64  `json:"author,omitempty"`
 	Offset     int64  `json:"offset,omitempty"`
 	Repository string `json:"repository,omitempty" jsonschema:"Exact repository name such as team/project. Requires path."`
@@ -316,6 +361,9 @@ type articleFilter struct {
 func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter) ([]json.RawMessage, error) {
 	filter := "a.status='published'"
 	order := "a.published_at DESC,a.id DESC"
+	if !s.Social && (f.View == "following" || f.View == "popular") {
+		return nil, missing
+	}
 	switch f.View {
 	case "drafts":
 		filter = "a.status='draft' AND a.author_id=$1"
@@ -326,7 +374,10 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 	case "saved":
 		filter += " AND a.id IN (SELECT article_id FROM bookmarks WHERE user_id=$1)"
 	case "popular":
-		order = "votes DESC,comments DESC," + order
+		if s.Comments {
+			order = "comments DESC," + order
+		}
+		order = "votes DESC," + order
 	}
 	args := []any{u.ID, f.Tag, f.Author, strings.TrimSpace(f.Q), max(0, min(f.Offset, 100000))}
 	if f.Repository != "" || f.Path != "" || f.Symbol != "" {
@@ -346,10 +397,10 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 		order = "greatest(ts_rank(a.search,websearch_to_tsquery('simple',$4)),ts_rank(e.search,websearch_to_tsquery('simple',$4))) DESC," + order
 	}
 	const match = `($4::text<>'' AND e.version IS NOT NULL AND e.search @@ websearch_to_tsquery('simple',$4) AND NOT a.search @@ websearch_to_tsquery('simple',$4))`
-	return s.listContext(ctx, `SELECT `+columns+`,`+match+` en_match,
+	return s.listContext(ctx, `SELECT `+s.articleColumns(false)+`,`+match+` en_match,
  CASE WHEN `+match+` THEN e.title ELSE a.title END title,
  CASE WHEN `+match+` THEN e.description ELSE a.description END description
- FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE `+filter+`
+ FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedEnglish()+` WHERE `+filter+`
  AND ($2::text='' OR a.tags @> ARRAY[$2]) AND ($3::bigint=0 OR a.author_id=$3)
  AND ($4::text='' OR a.search @@ websearch_to_tsquery('simple',$4) OR e.search @@ websearch_to_tsquery('simple',$4))
  ORDER BY `+order+` LIMIT 20 OFFSET $5`, args...)
@@ -371,15 +422,9 @@ func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) erro
 	var ref *gitRef
 	var ready bool
 	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item),a.git_source,octet_length(a.body_html)>0
- FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+`
- CROSS JOIN LATERAL (SELECT `+columns+`,a.title,a.description,coalesce(a.related,'[]'::jsonb) related,a.git_source IS NOT NULL git,
- CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
- 'title',e.title,'description',e.description,'html',e.body_html) END english,
- a.body_html html,a.body_md body, EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=a.author_id) following,
- COALESCE((SELECT json_agg(json_build_object('id',c.id,'author_id',c.author_id,'name',p.name,
- 'avatar',(SELECT path FROM avatars WHERE user_id=p.id),
- 'body',c.body,'at',c.created_at) ORDER BY c.id) FROM comments c JOIN users p ON c.author_id=p.id
- WHERE c.article_id=a.id AND NOT hidden),'[]') discussion) item
+ FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedEnglish()+`
+ CROSS JOIN LATERAL (SELECT `+s.articleColumns(true)+`,a.title,a.description,coalesce(a.related,'[]'::jsonb) related,
+ a.body_html html,a.body_md body) item
  WHERE a.slug=$2 AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))`, u.ID, r.PathValue("slug")).Scan(&data, &ref, &ready)
 	if err != nil {
 		return err

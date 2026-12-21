@@ -7,3 +7,31 @@ resources:
     memory: 128Mi
   limits:
     memory: 1Gi
+
+# Optional existing ConfigMap with a stackbyline.yaml key. Keep secrets in
+# existingSecret. Environment values take precedence over this file.
+configMap: ""
+# Server CLI flags have highest priority. Never put secrets in arguments.
+args: []
+
+# null inherits existingSecret or the YAML file. Unset features default to
+# false. A boolean here overrides the corresponding key from existingSecret.
+# DEMO is always false in this chart.
+features:
+  ENABLE_OIDC: null           # corporate SSO
+  ENABLE_OKTA: null           # Okta SSO
+  ENABLE_GOOGLE: null         # public login
+  ENABLE_GITHUB: null         # public login, independent of Git publishing
+  ENABLE_TELEGRAM: null       # public login
+  PUBLIC_READ: null           # guest articles, RSS and published media
+  ENABLE_GRAVATAR: null       # browser lookup by email hash
+  ENABLE_SOCIAL: null         # subscriptions, votes, Popular and Following
+  ENABLE_ENDORSEMENTS: null   # skill endorsements
+  ENABLE_COMMENTS: null       # discussions
+  ENABLE_RANKING: null        # author reputation
+  ENABLE_MCP: null            # authenticated MCP
+  ENABLE_READER: null         # mobile API
+  ENABLE_GIT: null            # requires GIT_CONNECTIONS
+  ENABLE_TRANSLATION: null    # model provider and NATS
+  ENABLE_SPEECH: null         # ElevenLabs and NATS
+  BEHIND_CLOUDFLARE_TUNNEL: null  # trust CF-Connecting-IP

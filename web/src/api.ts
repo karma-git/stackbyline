@@ -7,30 +7,39 @@ export type User = {
   role: "admin" | "member" | "author";
 };
 export type Session = {
+  features: {
+    demo: boolean;
+    public_read: boolean;
+    ranking: boolean;
+    translation: boolean;
+    speech: boolean;
+    gravatar: boolean;
+    social: boolean;
+    endorsements: boolean;
+    comments: boolean;
+    mcp: boolean;
+    reader: boolean;
+    git: boolean;
+  };
   brand: { name: string; logo?: string };
   user: User;
-  demo: boolean;
   logins: { path: string; label: string }[];
-  ranking: boolean;
-  translation: boolean;
   git_imports: boolean;
-  speech: boolean;
-  public: boolean;
   privacy: boolean;
 };
 export type Person = User & {
   articles: number;
-  followers: number;
+  followers?: number;
   karma: number | null;
-  following: boolean;
+  following?: boolean;
 };
 export type Skill = {
   tag: string;
   articles: number;
-  endorsements: number;
-  endorsed: boolean;
+  endorsements?: number;
+  endorsed?: boolean;
 };
-export type Topic = { tag: string; articles: number; following: boolean };
+export type Topic = { tag: string; articles: number; following?: boolean };
 export type Doc = {
   title: string;
   description: string;
@@ -66,12 +75,12 @@ export type Article = Doc & {
   updated_at: string;
   published_at: string;
   minutes: number;
-  comments: number;
-  votes: number;
-  voted: boolean;
+  comments?: number;
+  votes?: number;
+  voted?: boolean;
   bookmarked: boolean;
-  following: boolean;
-  discussion: {
+  following?: boolean;
+  discussion?: {
     avatar?: string | null;
     id: number;
     name: string;

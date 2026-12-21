@@ -42,7 +42,7 @@ func TestSpeechBrowser(t *testing.T) {
 	pool := testPool(t)
 	srv := httptest.NewUnstartedServer(nil)
 	defer srv.Close()
-	cfg := Config{Demo: true, Origin: "http://" + srv.Listener.Addr().String(), Media: t.TempDir(), Speech: localSpeech{}, Translator: localEnglish{}, Voices: map[string]string{"ru": "test-ru", "en": "test-en"}, NATS: os.Getenv("TEST_NATS_URL")}
+	cfg := Config{Demo: true, Comments: true, Social: true, Origin: "http://" + srv.Listener.Addr().String(), Media: t.TempDir(), Speech: localSpeech{}, Translator: localEnglish{}, Voices: map[string]string{"ru": "test-ru", "en": "test-en"}, NATS: os.Getenv("TEST_NATS_URL")}
 	h, err := New(t.Context(), cfg, pool)
 	if err != nil {
 		t.Fatal(err)

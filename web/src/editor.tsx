@@ -51,7 +51,7 @@ export default function Editor() {
 }
 function Form({ initial }: { initial?: Article }) {
   const theme = useTheme();
-  const { translation } = useSession();
+  const { translation } = useSession().features;
   const [doc, setDoc] = useState<Doc>({
     title: initial?.title || "",
     description: initial?.description || "",

@@ -29,7 +29,7 @@ import { Speech } from "./speech";
 
 export function Profile() {
   const { id } = useParams();
-  const { user } = useSession();
+  const { user, features } = useSession();
   const { data, error } = useData<{ person: Person; skills: Skill[] }>(
     "people/" + id,
   );
@@ -96,8 +96,8 @@ export function Profile() {
             />
             <small id="display-hint">
               Choose a unique nickname. Uppercase and lowercase count as the
-              same name. Your new name will appear on past articles and comments
-              too.
+              same name. Your new name will appear on past articles
+              {features.comments && " and comments"} too.
             </small>
             <label htmlFor="profile-bio">Bio</label>
             <input
@@ -119,7 +119,13 @@ export function Profile() {
           </form>
         )}
         <div className="stats">
-          <b>{p.articles}</b> articles · <b>{p.followers}</b> followers{" "}
+          <b>{p.articles}</b> articles
+          {features.social && (
+            <>
+              {" "}
+              · <b>{p.followers}</b> followers
+            </>
+          )}{" "}
           {p.karma != null && (
             <>
               · <b>{p.karma}</b> karma
@@ -135,25 +141,28 @@ export function Profile() {
                 <span>
                   {t.articles} {t.articles === 1 ? "article" : "articles"}
                 </span>
-                <Button
-                  variant={t.endorsed ? "active" : "outline"}
-                  disabled={own}
-                  aria-pressed={t.endorsed}
-                  onClick={() =>
-                    mutate("endorse", {
-                      author: p.id,
-                      tag: t.tag,
-                      active: !t.endorsed,
-                    }).catch(handleError)
-                  }
-                >
-                  <BadgeCheck />
-                  {own
-                    ? "Endorsements"
-                    : t.endorsed
-                      ? "Endorsed"
-                      : "Endorse"} · {t.endorsements}
-                </Button>
+                {features.endorsements && (
+                  <Button
+                    variant={t.endorsed ? "active" : "outline"}
+                    disabled={own}
+                    aria-pressed={t.endorsed}
+                    onClick={() =>
+                      mutate("endorse", {
+                        author: p.id,
+                        tag: t.tag,
+                        active: !t.endorsed,
+                      }).catch(handleError)
+                    }
+                  >
+                    <BadgeCheck />
+                    {own
+                      ? "Endorsements"
+                      : t.endorsed
+                        ? "Endorsed"
+                        : "Endorse"}{" "}
+                    · {t.endorsements}
+                  </Button>
+                )}
               </div>
             ))}
           </>
@@ -168,7 +177,8 @@ export function Profile() {
 export function ArticlePage() {
   const { slug } = useParams();
   const { data: a, error } = useData<Article>("articles/" + slug);
-  const { user, translation, speech } = useSession();
+  const { user, features } = useSession();
+  const { translation, speech } = features;
   const [body, setBody] = useState("");
   const nav = useNavigate();
   const { hash, search } = useLocation();
@@ -196,7 +206,7 @@ export function ArticlePage() {
       <div className="article-actions">
         <Link to="/">
           <ArrowLeft />
-          Feed
+          {features.social ? "Feed" : "Articles"}
         </Link>
         <a
           download={
@@ -317,53 +327,55 @@ export function ArticlePage() {
         <CodeReferences related={a.related} />
         <Reactions item={a} english={english} />
       </article>
-      <section id="discussion" className="card discussion">
-        <h2>Discussion ({a.comments})</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            mutate("articles/" + a.id + "/comments", { body }, "POST")
-              .then(() => setBody(""))
-              .catch(handleError);
-          }}
-        >
-          <textarea
-            aria-label="Comment"
-            className="field"
-            placeholder="Share your experience…"
-            maxLength={4000}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
-          <Button disabled={!body.trim()}>Comment</Button>
-        </form>
-        {a.discussion.map((c) => (
-          <div key={c.id} className="comment">
-            <div className="by">
-              <Link to={"/people/" + c.author_id}>
-                <Avatar src={c.avatar} id={c.author_id} size={28} />
-                {c.name}
-              </Link>{" "}
-              · {time(c.at)}
-              {(c.author_id === user.id || user.role === "admin") && (
-                <button
-                  title="Remove comment"
-                  className="ml-auto"
-                  onClick={() => {
-                    if (confirm("Remove this comment?"))
-                      mutate("comments/" + c.id, undefined, "DELETE").catch(
-                        handleError,
-                      );
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
-              )}
+      {features.comments && (
+        <section id="discussion" className="card discussion">
+          <h2>Discussion ({a.comments})</h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              mutate("articles/" + a.id + "/comments", { body }, "POST")
+                .then(() => setBody(""))
+                .catch(handleError);
+            }}
+          >
+            <textarea
+              aria-label="Comment"
+              className="field"
+              placeholder="Share your experience…"
+              maxLength={4000}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
+            <Button disabled={!body.trim()}>Comment</Button>
+          </form>
+          {a.discussion?.map((c) => (
+            <div key={c.id} className="comment">
+              <div className="by">
+                <Link to={"/people/" + c.author_id}>
+                  <Avatar src={c.avatar} id={c.author_id} size={28} />
+                  {c.name}
+                </Link>{" "}
+                · {time(c.at)}
+                {(c.author_id === user.id || user.role === "admin") && (
+                  <button
+                    title="Remove comment"
+                    className="ml-auto"
+                    onClick={() => {
+                      if (confirm("Remove this comment?"))
+                        mutate("comments/" + c.id, undefined, "DELETE").catch(
+                          handleError,
+                        );
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
+              <p>{c.body}</p>
             </div>
-            <p>{c.body}</p>
-          </div>
-        ))}
-      </section>
+          ))}
+        </section>
+      )}
     </>
   );
 }

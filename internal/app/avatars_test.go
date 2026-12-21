@@ -13,7 +13,7 @@ import (
 
 func TestProfilePictures(t *testing.T) {
 	pool := testPool(t)
-	h, err := New(context.Background(), Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir()}, pool)
+	h, err := New(context.Background(), Config{Demo: true, Comments: true, Origin: "http://localhost:3000", Media: t.TempDir()}, pool)
 	if err != nil {
 		t.Fatal(err)
 	}

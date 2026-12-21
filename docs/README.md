@@ -19,6 +19,14 @@
 4. Terminate HTTPS at your reverse proxy. Forward the original origin to the app on loopback. Keep callback query parameters, cookies and authorization headers out of logs. Test allowed and denied sign-ins before inviting people.
 5. Back up PostgreSQL and the media volume together. Rehearse restoring into a separate project. The database remembers the audience and configured issuers. Start a new instance when changing audiences.
 
+### Configure an instance
+
+The server reads each setting at startup. Explicit CLI flags override environment variables, which override the selected static YAML file. For example, `--enable-comments=false` overrides `ENABLE_COMMENTS=true` or `enable_comments: true`. Select a file with `--config PATH` or `STACKBYLINE_CONFIG`. Run `bin/server --help` for the full list and `bin/server --config stackbyline.yaml --check-config` to validate settings without connecting.
+
+Start with the [private OIDC and MCP example](../stackbyline.example.yaml). Supply `DATABASE_URL` and `OIDC_CLIENT_SECRET` separately. This profile needs no NATS or external browser assets. The [operator guide](operations.md#конфигурация-инстанса) lists outgoing requests, Compose and Helm settings.
+
+**Upgrading an existing instance** — Explicitly enable the features you use before restarting the server and workers. Social filters and voting (`ENABLE_SOCIAL`), discussions (`ENABLE_COMMENTS`), endorsements (`ENABLE_ENDORSEMENTS`), Gravatar (`ENABLE_GRAVATAR`), mobile access (`ENABLE_READER`) and Git publishing (`ENABLE_GIT`) now default to off. Switching them off preserves stored data.
+
 ### Sign-in settings
 
 Public sites with `DEFAULT_ROLE=member` use `/sign-in` for existing accounts and `/sign-up` for registration. Unknown accounts must confirm registration by choosing a provider again on the sign-up page. Returning users keep their profile and role on either path. Choose **Account → Sign out** to end the current session.
@@ -39,7 +47,7 @@ Google, GitHub and Telegram direct login require public mode without group restr
 
 ## Publish from GitHub or GitLab
 
-[Connect a repository](git-publishing.md) to publish Markdown after a PR or MR merges. Existing editor and CLI articles stay in SQL. Git originals are pinned to a commit. Stackbyline saves the sanitized HTML in PostgreSQL at publication, so reading an article works even when the provider is offline.
+Set `ENABLE_GIT=true` and [connect a repository](git-publishing.md) to publish Markdown after a PR or MR merges. Existing editor and CLI articles stay in SQL. Git originals are pinned to a commit. Stackbyline saves the sanitized HTML in PostgreSQL at publication, so reading an article works even when the provider is offline.
 
 Run `community check --git articles/` from the root of your content repository. The command checks article URLs, links and the sanitized preview offline. After merging, open **Account → Git imports** for each file's outcome. See [opt-in v1 validation and CI](git-publishing.md#строгая-проверка-v1).
 
@@ -47,7 +55,7 @@ Run `community check --git articles/` from the root of your content repository. 
 
 Open **API docs** in the footer or account menu, or go to `/docs`. Download the specification at `/openapi.yaml`. The app serves Swagger UI locally. Public sites and the local demo allow anonymous access to the reference. Private installations require a session.
 
-Use **Try it out** on `GET /api/me` to check your session. Only GET operations can run in the browser. The API still checks permissions on every request. Use a scoped bearer token for supported article operations or sign in normally for cookie authentication. Optional routes depend on the enabled features.
+Use **Try it out** on `GET /api/me` to check your session. Only GET operations can run in the browser. The API still checks permissions on every request. Use a scoped bearer token for supported article operations or sign in normally for cookie authentication. The `features` object lists instance capabilities. Swagger and `/openapi.yaml` only show enabled routes.
 
 ## Publish from the terminal
 

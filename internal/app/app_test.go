@@ -97,7 +97,7 @@ func (c client) login(t *testing.T, subject string) client {
 func TestCommunity(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
-	h, e := New(ctx, Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir(), Ranking: true}, pool)
+	h, e := New(ctx, Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir(), Ranking: true, Social: true, Comments: true, Endorsements: true}, pool)
 	if e != nil {
 		t.Fatal(e)
 	}

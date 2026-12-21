@@ -82,7 +82,7 @@ func saveDoc(t *testing.T, c client, slug string, d object) saved {
 func TestTranslationLifecycle(t *testing.T) {
 	ctx := t.Context()
 	tr := &fakeTranslator{}
-	cfg := Config{Demo: true, Origin: "http://localhost:3000", Translator: tr, Media: t.TempDir()}
+	cfg := Config{Demo: true, Comments: true, Origin: "http://localhost:3000", Translator: tr, Media: t.TempDir()}
 	pool := testPool(t)
 	s := &server{Config: cfg, pool: pool}
 	h, err := New(ctx, cfg, pool)

@@ -17,15 +17,25 @@ import (
 )
 
 func main() {
-	backfill := flag.Bool("backfill-git-html", false, "restore missing published Git HTML from pinned commits and exit")
-	flag.Parse()
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	cfg, err := app.ConfigFromEnv()
+	opt, err := app.ParseStartup(os.Args[1:], os.LookupEnv, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
-	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	db, err := pgxpool.ParseConfig(opt.DatabaseURL)
+	if err != nil {
+		log.Fatal("invalid DATABASE_URL")
+	}
+	if opt.CheckConfig {
+		log.Print("configuration valid")
+		return
+	}
+	cfg := opt.Config
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, db)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -33,7 +43,7 @@ func main() {
 	if err = store.Migrate(ctx, pool); err != nil {
 		log.Fatal(err)
 	}
-	if *backfill {
+	if opt.BackfillGitHTML {
 		if err = app.BackfillGitHTML(ctx, cfg, pool); err != nil {
 			log.Fatal(err)
 		}

@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 test("preview, import, replace and remove your picture without sharing your email", async ({
   page,
 }, info) => {
+  const { features } = await (await page.request.get("/api/me")).json();
+  test.skip(!features.gravatar, "Enable Gravatar to exercise the local mock");
   const email = "DeMo@example.com";
   const hash = createHash("sha256").update(email.toLowerCase()).digest("hex");
   const lookups: string[] = [];

@@ -59,6 +59,8 @@ func checkLogin(t *testing.T, public, okta bool) {
 		}
 		claims := object{"iss": idp.URL, "sub": "42", "aud": "relay", "exp": time.Now().Add(time.Hour).Unix(), "name": "Real Name", "email": "private@example.org", "nonce": q.Get("nonce"), "groups": []string{"team"}}
 		switch code {
+		case "new-while-paused":
+			claims["sub"] = "99"
 		case "wrong-nonce":
 			claims["nonce"] = "wrong"
 		case "wrong-group":
@@ -75,6 +77,9 @@ func checkLogin(t *testing.T, public, okta bool) {
 		reply(w, object{"id_token": signed, "access_token": "test", "token_type": "Bearer"})
 	})
 	cfg := Config{Public: public, Media: t.TempDir(), Origin: "https://community.example", DefaultRole: "author"}
+	if !public {
+		cfg.Translator = &fakeTranslator{}
+	}
 	prefix := "/auth"
 	if okta {
 		prefix = "/auth/okta"
@@ -87,9 +92,20 @@ func checkLogin(t *testing.T, public, okta bool) {
 		t.Fatal(err)
 	}
 	browser := client{h, nil}
-	browser.call(t, "POST", "/api/demo", nil, 405)
+	browser.call(t, "POST", "/api/demo", nil, 404)
 	var article saved
-	for _, code := range []string{"wrong-nonce", "wrong-group", "wrong-aud", "expired", "good", "again"} {
+	codes := []string{"wrong-nonce", "wrong-group", "wrong-aud", "expired", "good", "again"}
+	if public {
+		codes = append(codes, "new-while-paused", "known-while-paused")
+	}
+	for _, code := range codes {
+		if code == "new-while-paused" {
+			cfg.Public, cfg.PublicAudience, cfg.DefaultRole = false, true, "member"
+			browser.h, err = New(t.Context(), cfg, pool)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		targetPath := "/translations/test-123"
 		if code == "again" {
 			targetPath = "//other.invalid"
@@ -123,7 +139,7 @@ func checkLogin(t *testing.T, public, okta bool) {
 		browser.h.ServeHTTP(recorder, req)
 		response := recorder.Result()
 		browser.call(t, "GET", callback, nil, 403)
-		if code != "good" && code != "again" {
+		if code != "good" && code != "again" && code != "known-while-paused" {
 			if response.StatusCode != 403 {
 				t.Fatalf("%s got %d", code, response.StatusCode)
 			}
@@ -132,7 +148,7 @@ func checkLogin(t *testing.T, public, okta bool) {
 		if response.StatusCode != 303 {
 			t.Fatal(response.StatusCode)
 		}
-		if code == "again" {
+		if code == "again" || cfg.Translator == nil {
 			targetPath = "/"
 		}
 		if response.Header.Get("Location") != targetPath {

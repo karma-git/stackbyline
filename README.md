@@ -53,7 +53,7 @@ In [VS Code](editors/vscode) or [Zed](editors/zed), look up articles for a file 
 | Public blogs | Server-rendered articles, RSS, Google, GitHub and Telegram sign-in |
 | Editors and tools | CLI, [Swagger UI](docs/README.md#explore-the-rest-api) at `/docs`, [OpenAPI](docs/openapi.yaml), optional [MCP tools](docs/mcp.md) for search and drafting |
 
-A Go server embeds the React frontend. PostgreSQL handles storage and search. Uploaded media lives on a separate volume. Translation and narration are optional and require NATS JetStream. All sign-in providers and model integrations are off by default.
+A Go server embeds the React frontend. PostgreSQL handles storage and search. Uploaded media lives on a separate volume. Translation and narration are optional and require NATS JetStream. Optional features default to off. Configure the instance through CLI flags, environment variables or a [static YAML file](stackbyline.example.yaml), in that order of precedence. See the [operator guide](docs/README.md#configure-an-instance) for upgrade instructions.
 
 ## Project notes
 

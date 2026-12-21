@@ -1,0 +1,17 @@
+# Private instance. Supply DATABASE_URL and OIDC_CLIENT_SECRET separately.
+# server --config stackbyline.yaml --check-config
+base_url: https://engineering.example.org
+instance_audience: corporate
+public_read: false
+enable_oidc: true
+oidc_issuer: https://id.example.org/realms/engineering
+oidc_client_id: stackbyline
+oidc_group: engineering
+enable_mcp: true
+# All other optional features are off. Uncomment to enable one at a time.
+# enable_social: true
+# enable_comments: true
+# enable_endorsements: true
+# enable_reader: true
+# enable_gravatar: true
+# enable_git: true  # also provide GIT_CONNECTIONS

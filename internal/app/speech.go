@@ -37,13 +37,13 @@ func (s *server) tracks(ctx context.Context, slug string, uid int64) ([]track, e
 	var source document.Document
 	var gitLang string
 	err := s.pool.QueryRow(ctx, `SELECT a.author_id,a.version,coalesce(a.english_version=a.version,false),a.title,a.body_md,coalesce(a.git_source->>'language','')
- FROM articles a WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&author, &version, &english, &source.Title, &source.Body, &gitLang)
+ FROM `+s.articleSource()+` a WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&author, &version, &english, &source.Title, &source.Body, &gitLang)
 	if err != nil {
 		return nil, err
 	}
 	items := []track{}
 	for _, lang := range []string{"ru", "en"} {
-		if lang == "en" && !english || s.Voices[lang] == "" {
+		if lang == "en" && (!english || s.Translator == nil) || s.Voices[lang] == "" {
 			continue
 		}
 		item := track{Lang: lang, Version: version}
@@ -97,7 +97,7 @@ func (s *server) queueSpeech(w http.ResponseWriter, r *http.Request, u db.User) 
 		var english bool
 		var source document.Document
 		var gitLang string
-		err := tx.QueryRow(ctx, `SELECT id,version,coalesce(english_version=version,false),title,body_md,coalesce(git_source->>'language','') FROM articles
+		err := tx.QueryRow(ctx, `SELECT id,version,coalesce(english_version=version,false),title,body_md,coalesce(git_source->>'language','') FROM `+s.articleSource()+` a
  WHERE author_id=$1 AND slug=$2 AND status='published' FOR UPDATE`, u.ID, r.PathValue("slug")).Scan(&j.Article, &j.Version, &english, &source.Title, &source.Body, &gitLang)
 		if err != nil {
 			return err
@@ -105,7 +105,7 @@ func (s *server) queueSpeech(w http.ResponseWriter, r *http.Request, u db.User) 
 		if in.Version != j.Version {
 			return conflict
 		}
-		if (in.Lang == "en" && !english) || (in.Lang == "ru" && gitLang != "ru" && !translation.IsRussian(source)) {
+		if (in.Lang == "en" && (!english || s.Translator == nil)) || (in.Lang == "ru" && gitLang != "ru" && !translation.IsRussian(source)) {
 			return problem{422, "Publish this language version before requesting audio"}
 		}
 		j.Kind, j.Lang, j.Profile = "speech", in.Lang, s.voiceProfile(in.Lang)
@@ -190,13 +190,13 @@ func (s *server) audio(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	var lang, profile string
 	var remote bool
 	err := s.pool.QueryRow(r.Context(), `SELECT j.lang,j.profile,t.in_r2 FROM speech_tracks t
- JOIN editorial_jobs j ON j.id=t.job_id JOIN articles a ON a.id=j.article_id
+ JOIN editorial_jobs j ON j.id=t.job_id JOIN `+s.articleSource()+` a ON a.id=j.article_id
  WHERE t.asset=$1 AND j.kind='speech' AND j.state='ready' AND a.status='published' AND j.version=a.version
  AND (j.lang='ru' OR (j.lang='en' AND a.english_version=j.version))`, asset).Scan(&lang, &profile, &remote)
 	if err != nil {
 		return err
 	}
-	if s.Voices[lang] == "" || s.voiceProfile(lang) != profile {
+	if (lang == "en" && s.Translator == nil) || s.Voices[lang] == "" || s.voiceProfile(lang) != profile {
 		return missing
 	}
 	w.Header().Set("Content-Type", "audio/mpeg")

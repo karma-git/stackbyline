@@ -49,7 +49,7 @@ func TestGitPublication(t *testing.T) {
 	doc := "---\ntitle: Пулы\ntags: [go]\nrelated: [{repository: team/app, path: db.go, symbol: SetPoolSize}]\n---\nПроверка **pooltuning**"
 	g := &fakeGit{merge: gitpublish.Merge{SHA: sha, Files: []gitpublish.File{{Path: path}, {Path: other}, {Path: "other/ignored.md"}, {Path: "articles/moved.md", Previous: "articles/old.md"}, {Path: "articles/deleted.md", Removed: true}}}, files: map[string]string{sha + path: doc, sha + other: "---\ntitle: Second\n---\nEnglish"}}
 	conn := &gitConnection{gitpublish.Config{ID: "blog", Project: 42, Provider: "github", Directory: "articles", Author: 2}, g}
-	cfg := Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir(), Translator: tr, git: &gitPublishing{connections: map[string]*gitConnection{"blog": conn}}}
+	cfg := Config{Demo: true, Comments: true, Origin: "http://localhost:3000", Media: t.TempDir(), Translator: tr, git: &gitPublishing{connections: map[string]*gitConnection{"blog": conn}}}
 	h, err := New(ctx, cfg, pool)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +102,32 @@ func TestGitPublication(t *testing.T) {
 	reader.call(t, "GET", api, nil, 503)
 	anon.call(t, "POST", "/hooks/git/blog", nil, 404)
 	cfg.git.connections["blog"] = conn
+	// Disabling Git leaves the old job in the outbox even when the translation
+	// worker itself is active. Neither Git nor the model should be contacted.
+	pausedCfg := cfg
+	pausedCfg.git = nil
+	paused := server{Config: pausedCfg, pool: pool}
+	if sent, err := paused.dispatch(ctx, &fakeBroker{}); err != nil || sent {
+		t.Fatal("dispatched disabled Git job", err)
+	}
+	pausedHandler, err := New(ctx, pausedCfg, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := client{pausedHandler, owner.cookie}
+	for _, url := range []string{api, api + "/export", api + "/translation", "/api/git/imports"} {
+		disabled.call(t, "GET", url, nil, 404)
+	}
+	mustContain(t, disabled.call(t, "GET", linked, nil, 200), "pools", false)
+	mustContain(t, disabled.call(t, "GET", "/api/translations", nil, 200), "pools", false)
+	var commentID int64
+	if err := pool.QueryRow(ctx, "SELECT id FROM comments WHERE article_id=$1", a.ID).Scan(&commentID); err != nil {
+		t.Fatal(err)
+	}
+	pausedAdmin := client{pausedHandler, admin.cookie}
+	pausedAdmin.call(t, "POST", fmt.Sprintf("/api/articles/%d/archive", a.ID), nil, 404)
+	pausedAdmin.call(t, "DELETE", fmt.Sprintf("/api/comments/%d", commentID), nil, 404)
+	mustContain(t, reader.call(t, "GET", api, nil, 200), "still here", true)
 	runTwice(t, s, nextJob(t, s))
 	if tr.calls != 1 {
 		t.Fatal(tr.calls)
@@ -251,29 +277,35 @@ func TestBackfillGitHTML(t *testing.T) {
 }
 
 func TestGitConfig(t *testing.T) {
-	cfg := Config{Origin: "https://site.test"}
-	t.Setenv("GIT_CONNECTIONS", "")
-	if err := cfg.loadGit(); err != nil || cfg.git != nil {
-		t.Fatal("Git must be optional")
+	t.Setenv("BASE_URL", "https://site.test")
+	t.Setenv("ENABLE_GIT", "false")
+	t.Setenv("GIT_CONNECTIONS", "unused")
+	if cfg, err := ConfigFromEnv(); err != nil || cfg.git != nil {
+		t.Fatal("credentials must not enable Git", err)
+	}
+	t.Setenv("ENABLE_GIT", "true")
+	if _, err := ConfigFromEnv(); err == nil {
+		t.Fatal("invalid connections accepted")
 	}
 	setting := `{"id":"test","provider":"gitlab","project":42,"branch":"main","directory":"articles","author":2,"token":"test","secret":"synthetic-test-secret"}`
 	t.Setenv("GIT_CONNECTIONS", "["+setting+"]")
-	if err := cfg.loadGit(); err != nil {
+	cfg, err := ConfigFromEnv()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.git.connections["test"] == nil {
 		t.Fatal("missing connection")
 	}
 	t.Setenv("GIT_CONNECTIONS", "["+strings.TrimSuffix(setting, "}")+`,"validation":"v1"}]`)
-	if err := cfg.loadGit(); err != nil || cfg.git.connections["test"].Validation != "v1" {
+	if cfg, err := ConfigFromEnv(); err != nil || cfg.git.connections["test"].Validation != "v1" {
 		t.Fatal("v1 connection", err)
 	}
 	t.Setenv("GIT_CONNECTIONS", "["+strings.TrimSuffix(setting, "}")+`,"validation":"v2"}]`)
-	if cfg.loadGit() == nil {
+	if _, err := ConfigFromEnv(); err == nil {
 		t.Fatal("unknown validation version")
 	}
 	t.Setenv("GIT_CONNECTIONS", "["+setting+","+setting+"]")
-	if cfg.loadGit() == nil {
+	if _, err := ConfigFromEnv(); err == nil {
 		t.Fatal("duplicate id")
 	}
 }

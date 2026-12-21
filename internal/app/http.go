@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -18,132 +17,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/karma-git/stackbyline/internal/speech"
 	"github.com/karma-git/stackbyline/internal/store/db"
-	"github.com/karma-git/stackbyline/internal/translation"
 	"github.com/karma-git/stackbyline/web"
 )
-
-type Config struct {
-	git                                                                             *gitPublishing
-	store                                                                           objectStore
-	MediaQuota, AuthorQuota                                                         int64
-	AssetOrigin                                                                     string
-	BehindTunnel                                                                    bool
-	GoogleClientID, GoogleSecret, GitHubClientID, GitHubSecret, DexMigrationIssuer  string
-	OktaIssuer, OktaClientID, OktaSecret, OktaGroup, OktaAdminSubject               string
-	TelegramClientID, TelegramSecret                                                string
-	Speech                                                                          speech.SpeechSynthesizer
-	Voices                                                                          map[string]string
-	Translator                                                                      translation.Translator
-	NATS, Process                                                                   string
-	Brand                                                                           BrandConfig
-	PrivacyFile                                                                     string
-	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
-	Demo, Ranking, Public, MCP                                                      bool
-}
-
-func ConfigFromEnv() (Config, error) {
-	get := os.Getenv
-	c := Config{
-		Brand: BrandConfig{Name: get("BRAND_NAME"), Logo: get("BRAND_LOGO"), Favicon: get("BRAND_FAVICON"), Accent: get("BRAND_ACCENT")},
-		MCP:   get("ENABLE_MCP") == "true", Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
-		PrivacyFile: get("PRIVACY_POLICY_FILE"),
-		Media:       get("MEDIA_DIR"), Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
-		Ranking: get("ENABLE_RANKING") == "true", DefaultRole: get("DEFAULT_ROLE"),
-	}
-	var storageErr error
-	c.store, storageErr = loadR2()
-	if storageErr != nil {
-		return c, storageErr
-	}
-	for name, ptr := range map[string]*int64{"MEDIA_QUOTA_BYTES": &c.MediaQuota, "AUTHOR_QUOTA_BYTES": &c.AuthorQuota} {
-		if value := get(name); value != "" {
-			n, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || n < 1 {
-				return c, errors.New("invalid " + name)
-			}
-			*ptr = n
-		}
-	}
-	c.BehindTunnel = get("BEHIND_CLOUDFLARE_TUNNEL") == "true"
-	if origin := get("ASSET_ORIGIN"); origin != "" {
-		u, err := url.Parse(origin)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || strings.ContainsAny(u.Host, ";'\" ") {
-			return c, errors.New("invalid ASSET_ORIGIN")
-		}
-		c.AssetOrigin = origin
-	}
-	if err := c.loadProviders(get); err != nil {
-		return c, err
-	}
-	c.Process = get("RELAY_PROCESS")
-	if c.Process != "" && c.Process != "all" && c.Process != "worker" && c.Process != "web" {
-		return c, errors.New("RELAY_PROCESS must be all, web or worker")
-	}
-	if get("ENABLE_TRANSLATION") == "true" {
-		tr, e := translation.New(get("TRANSLATION_URL"), get("TRANSLATION_MODEL"), get("TRANSLATION_API_KEY"))
-		if e != nil {
-			return c, e
-		}
-		c.Translator = tr
-	}
-	if get("ENABLE_SPEECH") == "true" {
-		if get("SPEECH_PROVIDER") != "elevenlabs" {
-			return c, errors.New("set SPEECH_PROVIDER to elevenlabs")
-		}
-		c.Voices = map[string]string{"ru": get("SPEECH_VOICE_RU"), "en": get("SPEECH_VOICE_EN")}
-		if !speech.ValidVoice(c.Voices["ru"]) || !speech.ValidVoice(c.Voices["en"]) {
-			return c, errors.New("set valid SPEECH_VOICE_RU and SPEECH_VOICE_EN")
-		}
-		provider, e := speech.NewElevenLabs(get("ELEVENLABS_API_KEY"))
-		if e != nil {
-			return c, e
-		}
-		c.Speech = provider
-	}
-	if c.Translator != nil || c.Speech != nil {
-		c.NATS = get("NATS_URL")
-		if c.NATS == "" {
-			return c, errors.New("configure NATS_URL for jobs")
-		}
-	} else if c.Process == "worker" {
-		return c, errors.New("no providers configured for worker")
-	}
-	if c.Addr == "" {
-		c.Addr = ":3000"
-	}
-	if c.Media == "" {
-		c.Media = "data"
-	}
-	if c.DefaultRole == "" {
-		c.DefaultRole = "author"
-		if c.Public {
-			c.DefaultRole = "member"
-		}
-	}
-	if c.DefaultRole != "member" && c.DefaultRole != "author" {
-		return c, errors.New("DEFAULT_ROLE must be author or member")
-	}
-	u, err := url.Parse(c.Origin)
-	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return c, errors.New("BASE_URL must be an origin")
-	}
-	if c.Demo {
-		if c.Public || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") || u.Scheme != "http" {
-			return c, errors.New("demo requires a dedicated local HTTP origin and no OIDC")
-		}
-	} else if u.Scheme != "https" {
-		return c, errors.New("set HTTPS BASE_URL")
-	}
-	if err := c.validateProviders(); err != nil {
-		return c, err
-	}
-	if err = c.loadGit(); err != nil {
-		return c, err
-	}
-	return c, nil
-}
 
 type server struct {
 	downloads chan struct{}
@@ -216,7 +92,7 @@ func (s *server) handle(fn endpoint, private bool) http.HandlerFunc {
 			fail(w, problem{401, "Sign in to continue"})
 			return
 		}
-		if s.Public && u.ID != 0 && r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/logout" {
+		if s.publicInstance() && u.ID != 0 && r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/logout" {
 			if e := s.limit(ctx, u.ID); e != nil {
 				fail(w, e)
 				return
@@ -245,7 +121,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	if err := c.validateProviders(); err != nil {
 		return nil, err
 	}
-	if c.Public && c.Demo {
+	if c.publicInstance() && c.Demo {
 		return nil, errors.New("demo mode cannot be public")
 	}
 	if err := os.MkdirAll(c.Media, 0700); err != nil {
@@ -267,11 +143,8 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		mux.HandleFunc("POST /api/admin/git/{connection}/retry/{number}", s.handle(s.gitRetry, true))
 	}
 	s.brand = registerBrand(mux, c.Brand)
-	mux.HandleFunc("GET /mcp", http.NotFound)
 	if c.MCP {
 		mux.Handle("POST /mcp", s.mcpHandler())
-	} else {
-		mux.HandleFunc("POST /mcp", http.NotFound)
 	}
 	if c.Demo {
 		if err := s.seed(ctx); err != nil {
@@ -301,6 +174,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 			w.WriteHeader(503)
 		}
 	})
+	features := c.features()
 	mux.HandleFunc("GET /api/me", s.handle(func(w http.ResponseWriter, r *http.Request, u db.User) error {
 		var user struct {
 			db.User
@@ -313,10 +187,12 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 			}
 		}
 		return reply(w, object{
-			"user": user, "logins": s.logins, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public,
+			"user": user, "logins": s.logins, "features": features,
 			"brand": s.brand, "privacy": s.PrivacyFile != "",
-			"translation": s.Translator != nil, "speech": s.Speech != nil,
 			"git_imports": len(s.importConnections(u)) != 0,
+			// Preserve the original session keys for existing clients.
+			"demo": features["demo"], "ranking": features["ranking"], "public": features["public_read"],
+			"translation": features["translation"], "speech": features["speech"],
 		})
 	}, false))
 	for pattern, fn := range map[string]endpoint{
@@ -326,31 +202,48 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		"GET /api/articles":        s.feed, "GET /api/articles/{slug}": s.article,
 		"POST /api/articles": s.save, "PUT /api/articles/{slug}": s.save,
 		"GET /api/articles/{slug}/export": s.export, "POST /api/import": s.importMD, "POST /api/preview": s.preview,
-		"POST /api/media": s.upload, "GET /media/{asset}": s.media,
+		"POST /api/media": s.upload,
 		"GET /api/topics": s.topics, "GET /api/people": s.people, "GET /api/people/{id}": s.profile,
-		"PUT /api/follow": s.follow, "PUT /api/endorse": s.endorse,
-		"PUT /api/articles/{id}/vote": s.react, "PUT /api/articles/{id}/bookmark": s.react,
-		"POST /api/articles/{id}/comments": s.comment,
-		"DELETE /api/comments/{id}":        s.removeComment, "POST /api/articles/{id}/archive": s.archive,
-		"GET /api/audit":                                s.audit,
-		"GET /api/articles/{slug}/speech":               s.listTracks,
-		"POST /api/articles/{slug}/speech":              s.queueSpeech,
-		"GET /audio/{asset}":                            s.audio,
-		"GET /api/jobs/metrics":                         s.jobMetrics,
-		"GET /api/translations":                         s.reviews,
-		"GET /api/articles/{slug}/translation":          s.review,
-		"POST /api/articles/{slug}/translation":         s.changeTranslation(false),
-		"POST /api/articles/{slug}/translation/approve": s.changeTranslation(true),
-		"GET /api/tokens":                               s.tokens, "POST /api/tokens": s.tokens, "DELETE /api/tokens/{id}": s.tokens,
+		"PUT /api/articles/{id}/bookmark": s.react, "POST /api/articles/{id}/archive": s.archive,
+		"GET /api/audit":  s.audit,
+		"GET /api/tokens": s.tokens, "POST /api/tokens": s.tokens, "DELETE /api/tokens/{id}": s.tokens,
 	} {
-		mux.HandleFunc(pattern, s.handle(fn, !(c.Public && (pattern == "GET /media/{asset}" || pattern == "GET /audio/{asset}"))))
+		mux.HandleFunc(pattern, s.handle(fn, true))
 	}
-	mux.HandleFunc("GET /auth/", http.NotFound)
-	mux.HandleFunc("GET /api/reader", s.handle(s.reader, !c.Public))
-	mux.HandleFunc("GET /api/reader/{slug}", s.handle(s.reader, !c.Public))
-	mux.HandleFunc("GET /api/", http.NotFound)
+	mux.HandleFunc("GET /media/{asset}", s.handle(s.media, !c.Public))
+	if c.Social {
+		mux.HandleFunc("PUT /api/follow", s.handle(s.follow, true))
+		mux.HandleFunc("PUT /api/articles/{id}/vote", s.handle(s.react, true))
+	}
+	if c.Endorsements {
+		mux.HandleFunc("PUT /api/endorse", s.handle(s.endorse, true))
+	}
+	if c.Comments {
+		mux.HandleFunc("POST /api/articles/{id}/comments", s.handle(s.comment, true))
+		mux.HandleFunc("DELETE /api/comments/{id}", s.handle(s.removeComment, true))
+	}
+	if c.Reader {
+		mux.HandleFunc("GET /api/reader", s.handle(s.reader, !c.Public))
+		mux.HandleFunc("GET /api/reader/{slug}", s.handle(s.reader, !c.Public))
+	}
+	if c.Speech != nil {
+		mux.HandleFunc("GET /api/articles/{slug}/speech", s.handle(s.listTracks, true))
+		mux.HandleFunc("POST /api/articles/{slug}/speech", s.handle(s.queueSpeech, true))
+		mux.HandleFunc("GET /audio/{asset}", s.handle(s.audio, !c.Public))
+	}
+	if c.Translator != nil {
+		mux.HandleFunc("GET /api/translations", s.handle(s.reviews, true))
+		mux.HandleFunc("GET /api/articles/{slug}/translation", s.handle(s.review, true))
+		mux.HandleFunc("POST /api/articles/{slug}/translation", s.handle(s.changeTranslation(false), true))
+		mux.HandleFunc("POST /api/articles/{slug}/translation/approve", s.handle(s.changeTranslation(true), true))
+	}
+	if c.Speech != nil || c.Translator != nil {
+		mux.HandleFunc("GET /api/jobs/metrics", s.handle(s.jobMetrics, true))
+	}
 	files := web.Files()
-	s.registerDocs(mux, files)
+	if err := s.registerDocs(mux, files); err != nil {
+		return nil, err
+	}
 	assets := http.FileServerFS(files)
 	mux.HandleFunc("GET /assets/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public,max-age=31536000,immutable")
@@ -364,6 +257,22 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		index = bytes.ReplaceAll(index, []byte(`="/assets/`), []byte(`="`+c.AssetOrigin+"/assets/"))
 	}
 	index = s.brand.index(index)
+	// Register only real SPA locations. A catch-all GET would turn a disabled
+	// API into the React shell, or an incorrect 405 for a disabled write.
+	spa := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(index)
+	}
+	for _, path := range []string{"/write", "/edit/{slug}", "/topics", "/topic/{tag}", "/people", "/people/{id}", "/search", "/drafts", "/saved", "/audit", "/tokens"} {
+		mux.HandleFunc("GET "+path, spa)
+	}
+	if c.git != nil {
+		mux.HandleFunc("GET /git-imports", spa)
+	}
+	if c.Translator != nil {
+		mux.HandleFunc("GET /translations", spa)
+		mux.HandleFunc("GET /translations/{slug}", spa)
+	}
 	if c.Public {
 		mux.HandleFunc("GET /sign-in", s.handle(s.accessPage, false))
 		mux.HandleFunc("GET /sign-up", s.handle(s.accessPage, false))
@@ -371,16 +280,17 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		mux.HandleFunc("GET /article/{slug}", s.handle(s.publicView(index), false))
 		mux.HandleFunc("GET /feed.xml", s.handle(s.rss, false))
 	} else {
-		mux.HandleFunc("GET /feed.xml", http.NotFound)
+		mux.HandleFunc("GET /{$}", spa)
+		mux.HandleFunc("GET /article/{slug}", spa)
 	}
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(index)
-	})
-	gate := newTunnelLimits()
+	var gate *tunnelLimits
+	if c.BehindTunnel {
+		gate = newTunnelLimits()
+	}
+	policy := c.contentSecurityPolicy()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
-		if c.BehindTunnel && !gate.allow(r) {
+		if gate != nil && !gate.allow(r) {
 			w.Header().Set("Retry-After", "10")
 			fail(w, problem{429, "Too many requests. Try again shortly."})
 			return
@@ -388,13 +298,20 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		policy := "default-src 'self'; connect-src 'self' https://gravatar.com/avatar/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
-		if c.AssetOrigin != "" {
-			policy = strings.Replace(policy, "style-src 'self'", "style-src 'self' "+c.AssetOrigin, 1)
-			policy = strings.Replace(policy, "font-src 'self'", "font-src 'self' "+c.AssetOrigin, 1)
-			policy += "; script-src 'self' " + c.AssetOrigin
-		}
 		w.Header().Set("Content-Security-Policy", policy)
 		mux.ServeHTTP(w, r)
 	}), nil
+}
+
+func (c Config) contentSecurityPolicy() string {
+	policy := "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+	if c.Gravatar {
+		policy = strings.Replace(policy, "connect-src 'self'", "connect-src 'self' https://gravatar.com/avatar/", 1)
+	}
+	if c.AssetOrigin != "" {
+		policy = strings.Replace(policy, "style-src 'self'", "style-src 'self' "+c.AssetOrigin, 1)
+		policy = strings.Replace(policy, "font-src 'self'", "font-src 'self' "+c.AssetOrigin, 1)
+		policy += "; script-src 'self' " + c.AssetOrigin
+	}
+	return policy
 }

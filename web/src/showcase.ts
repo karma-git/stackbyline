@@ -1,10 +1,12 @@
 // The hosted sandbox runs entirely in one tab. Production builds omit this module.
 import MarkdownIt from "markdown-it";
 import { parse } from "yaml";
-import type { Article, Doc, User } from "./api";
+import type { Article as ServerArticle, Doc, User } from "./api";
 import { story } from "./guides/story";
 import avatar from "./guides/andrew-horbach.jpg";
 
+type Article = ServerArticle &
+  Required<Pick<ServerArticle, "votes" | "discussion">>;
 const samples = import.meta.glob<string>("../../internal/app/examples/*.md", {
   query: "?raw",
   import: "default",
@@ -247,14 +249,23 @@ export async function request(path: string, method: string, body: unknown) {
     return {
       user,
       brand: { name: "Stackbyline" },
-      demo: true,
       logins: [],
-      ranking: false,
-      public: false,
+      features: {
+        demo: true,
+        ranking: false,
+        public_read: false,
+        speech: false,
+        translation: false,
+        social: true,
+        comments: true,
+        endorsements: true,
+        gravatar: false,
+        reader: false,
+        mcp: false,
+        git: false,
+      },
       privacy: false,
-      translation: false,
       git_imports: false,
-      speech: false,
     };
   }
   if (route === "import" && body instanceof File) {

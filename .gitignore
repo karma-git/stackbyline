@@ -7,6 +7,8 @@
 .env
 .env.*
 !.env.example
+/stackbyline.yaml
+/stackbyline.yml
 /backups/
 *.log
 *.tgz

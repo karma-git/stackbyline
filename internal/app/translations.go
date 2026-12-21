@@ -14,17 +14,19 @@ func translationJob(id int64, version int) job {
 	return job{Article: id, Version: version, Kind: "translation", Lang: "en"}
 }
 
-const currentTranslation = ` FROM articles a
+func (c Config) currentTranslation() string {
+	return ` FROM ` + c.articleSource() + ` a
  JOIN article_revisions r ON r.article_id=a.id AND r.version=coalesce(a.pending_version,a.version)
  LEFT JOIN editorial_jobs j ON j.article_id=a.id AND j.version=r.version AND j.kind='translation' AND j.lang='en'
  LEFT JOIN translations e ON e.article_id=a.id AND e.version=r.version
  WHERE a.author_id=$1 AND a.status<>'archived' `
+}
 
 func (s *server) reviews(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if s.Translator == nil || u.Role == "member" {
 		return forbidden
 	}
-	rows, err := s.list(r, `SELECT a.slug,r.document->>'title' title,r.version,j.state`+currentTranslation+
+	rows, err := s.list(r, `SELECT a.slug,r.document->>'title' title,r.version,j.state`+s.currentTranslation()+
 		` AND j.id IS NOT NULL AND a.english_version IS DISTINCT FROM r.version ORDER BY j.queued_at DESC`, u.ID)
 	if err != nil {
 		return err
@@ -43,7 +45,7 @@ func (s *server) review(w http.ResponseWriter, r *http.Request, u db.User) error
  'state',CASE WHEN a.english_version=r.version THEN 'published' ELSE coalesce(j.state,'none') END,
  'error',j.error,'english',CASE WHEN e.version IS NOT NULL THEN json_build_object(
  'title',e.title,'description',e.description,'html',e.body_html) END),r.document,
- CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END`+currentTranslation+` AND a.slug=$2`, u.ID, r.PathValue("slug")).Scan(&raw, &source, &html)
+ CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END`+s.currentTranslation()+` AND a.slug=$2`, u.ID, r.PathValue("slug")).Scan(&raw, &source, &html)
 	if err != nil {
 		return err
 	}
@@ -82,7 +84,7 @@ func (s *server) changeTranslation(approve bool) endpoint {
 			var d revision
 			var html string
 			err := tx.QueryRow(ctx, `SELECT a.id,r.version,r.document,
- CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END FROM articles a
+ CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END FROM `+s.articleSource()+` a
  JOIN article_revisions r ON r.article_id=a.id AND r.version=coalesce(a.pending_version,a.version)
  WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived' FOR UPDATE OF a`, u.ID, r.PathValue("slug")).Scan(&id, &version, &d, &html)
 			if err != nil {

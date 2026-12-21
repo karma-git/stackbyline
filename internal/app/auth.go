@@ -141,7 +141,7 @@ func (s *server) setupOIDC(ctx context.Context, mux *http.ServeMux) error {
 			return err
 		}
 		scopes := []string{oidc.ScopeOpenID}
-		if !s.Public {
+		if !s.publicInstance() {
 			scopes = append(scopes, "profile")
 		} else if cfg.prefix == "/auth" {
 			cfg.label = "Continue with SSO"
@@ -201,6 +201,10 @@ func (s *loginProvider) attemptHash(state string) string {
 var authorDestination = regexp.MustCompile("^/(edit|translations)/[a-z0-9-]{1,90}$")
 var errRegistrationRequired = errors.New("registration required")
 
+func (c Config) allowAuthorDestination(path string) bool {
+	return authorDestination.MatchString(path) && (c.Translator != nil || strings.HasPrefix(path, "/edit/"))
+}
+
 // The full state, including the intent, is hashed into the single-use
 // login_attempts row. Never accept a change of intent on the callback.
 const signupPrefix = "signup."
@@ -219,7 +223,7 @@ func (s *loginProvider) login(w http.ResponseWriter, r *http.Request, _ db.User)
 	}
 	s.cookie(w, "state", state, 600)
 	target := r.URL.Query().Get("return_to")
-	if authorDestination.MatchString(target) {
+	if s.allowAuthorDestination(target) {
 		s.cookie(w, "author_path", target, 600)
 	} else {
 		s.cookie(w, "author_path", "", -1)
@@ -316,13 +320,20 @@ func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.Us
 			uid = existing
 		}
 		if uid == 0 {
-			if s.Public && s.DefaultRole == "member" && !strings.HasPrefix(state.Value, signupPrefix) {
-				return errRegistrationRequired
+			if s.publicInstance() && s.DefaultRole == "member" {
+				// Closing the guest site also closes the signup page. Never
+				// fall back to automatic corporate registration while paused.
+				if !s.Public {
+					return forbidden
+				}
+				if !strings.HasPrefix(state.Value, signupPrefix) {
+					return errRegistrationRequired
+				}
 			}
 			// A provider may supply a real name or an email as "name".
 			// Never copy those claims to a public byline.
 			name := strings.TrimSpace(t.Name)
-			if s.Public || name == "" || strings.ContainsAny(name, "@＠") {
+			if s.publicInstance() || name == "" || strings.ContainsAny(name, "@＠") {
 				name = "Engineer-" + token()[:12]
 			}
 			// Shared corporate names must never link two independent identities.
@@ -344,7 +355,7 @@ func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.Us
 		return nil
 	})
 	target := "/"
-	if c, e := r.Cookie("author_path"); e == nil && authorDestination.MatchString(c.Value) {
+	if c, e := r.Cookie("author_path"); e == nil && s.allowAuthorDestination(c.Value) {
 		target = c.Value
 	}
 	if errors.Is(err, errRegistrationRequired) {

@@ -1,13 +1,18 @@
 import { test, expect } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 
-test("the author can open an MCP draft in the Stackbyline editor", async ({
+test("the author can open an MCP draft in the editor and CLI", async ({
   page,
 }) => {
-  test.skip(process.env.ENABLE_MCP !== "true", "requires the local MCP pilot");
+  const { features } = await (await page.request.get("/api/me")).json();
+  test.skip(!features.mcp, "requires MCP");
   await page.goto("/");
   await page.getByRole("button", { name: /Maya Chen/ }).click();
   await expect(
-    page.getByRole("heading", { name: "Community feed" }),
+    page.getByRole("heading", {
+      name: features.social ? "Community feed" : "Articles",
+      exact: true,
+    }),
   ).toBeVisible();
   const result = await page.request.post("/api/tokens", {
     headers: { "X-Community": "1" },
@@ -65,6 +70,21 @@ test("the author can open an MCP draft in the Stackbyline editor", async ({
       "Updated from the web editor",
     );
     await expect(refs).toHaveCount(0);
+    const markdown = execFileSync(
+      process.env.STACKBYLINE_TEST_CLI || "../bin/community",
+      ["pull", data.result.structuredContent.slug],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          COMMUNITY_TOKEN: token,
+          COMMUNITY_URL: new URL(page.url()).origin,
+        },
+      },
+    );
+    expect(markdown).toContain("Updated from the web editor");
+    expect(markdown).toContain("Synthetic text");
+    expect(markdown).not.toContain("config/nodes.yaml");
   } finally {
     await page.request.delete("/api/tokens/" + id, {
       headers: { "X-Community": "1" },

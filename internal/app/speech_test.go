@@ -63,8 +63,11 @@ func TestSpeechLifecycle(t *testing.T) {
 	paused.call(t, "GET", endpoint, nil, 404)
 	paused.call(t, "POST", endpoint, ru, 404)
 	worker := &server{Config: off, pool: pool}
-	if !errors.Is(worker.processJob(ctx, jobID), errDeferred) || synth.calls != 0 {
+	if worker.processJob(ctx, jobID) != nil || synth.calls != 0 {
 		t.Fatal("disabled worker synthesized")
+	}
+	if id := nextJob(t, s); id != jobID {
+		t.Fatal("paused job was lost")
 	}
 	runTwice(t, s, jobID)
 	if synth.calls != 1 || synth.lang != "ru" || synth.voice != "voice1" || strings.Contains(synth.text, "https") || strings.Contains(synth.text, "secretCode") {
@@ -95,7 +98,8 @@ func TestSpeechLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner.h = h
+	translationOff := reader
+	owner.h, reader.h = h, h
 	v := object{"version": 2}
 	owner.call(t, "POST", path+"/translation", v, 200)
 	runTwice(t, s, nextJob(t, s))
@@ -113,6 +117,8 @@ func TestSpeechLifecycle(t *testing.T) {
 	owner.call(t, "POST", endpoint, en, 200)
 	runTwice(t, s, nextJob(t, s))
 	tracks := get(2)
+	translationOff.call(t, "GET", tracks[1].URL, nil, 404)
+	mustContain(t, translationOff.call(t, "GET", endpoint, nil, 200), tracks[1].URL, false)
 	if tracks[0].URL != url || synth.calls != 3 || synth.lang != "en" || synth.voice != "voice2" || !strings.Contains(synth.text, "SyntheticEnglish") {
 		t.Fatal("wrong language or duplicate track")
 	}
