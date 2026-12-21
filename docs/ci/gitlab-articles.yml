@@ -1,0 +1,21 @@
+# Add to .gitlab-ci.yml in the CONTENT repository. Enable merged results
+# pipelines and set STACKBYLINE_REVISION to a trusted full commit SHA.
+stackbyline-articles:
+  image: golang:1.26.12
+  stage: test
+  timeout: 10m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - |
+      case "$CI_MERGE_REQUEST_EVENT_TYPE" in
+        merged_result|merge_train) ;;
+        *) echo "A merged results pipeline is required to check the catalog."; exit 1 ;;
+      esac
+      case "$STACKBYLINE_REVISION" in
+        *[!0-9a-f]*) echo "Invalid STACKBYLINE_REVISION."; exit 1 ;;
+      esac
+      test "${#STACKBYLINE_REVISION}" = 40 || { echo "Set STACKBYLINE_REVISION to a full commit SHA."; exit 1; }
+      tools=$(mktemp -d)
+      (cd "$tools" && GOWORK=off GOBIN="$tools" go install "github.com/karma-git/stackbyline/cmd/community@$STACKBYLINE_REVISION")
+      "$tools/community" check --git articles/

@@ -32,6 +32,40 @@ paths:
         '403': {description: Invalid delivery}
         '502': {description: Could not verify the merge}
         '503': {$ref: '#/components/responses/GitResults'}
+  /api/git/imports:
+    get:
+      tags: [Git publishing]
+      summary: List per-file results for assigned authors and administrators
+      description: Requires a browser session and an active Git connection. Results are ordered by first import attempt, newest first. Retries update the outcome for the same source, path and SHA.
+      parameters:
+      - {name: before, in: query, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: Up to 50 results. Pass a nonzero before value to get older files.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, before]
+                properties:
+                  before: {type: integer, format: int64, minimum: 0}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                      - $ref: '#/components/schemas/GitFileResult'
+                      - type: object
+                        required: [connection, provider, request_number, sha]
+                        properties:
+                          connection: {type: string}
+                          provider: {type: string, enum: [github, gitlab]}
+                          request_number: {type: integer, format: int64}
+                          sha: {type: string}
+                          updated_at: {type: string, format: date-time}
+        '400': {description: Invalid cursor}
+        '401': {description: Sign in to continue}
+        '403': {description: No access to imports}
+        '404': {description: Git publishing is disabled}
   /api/admin/git/{connection}/retry/{number}:
     post:
       tags: [Git publishing]
@@ -85,6 +119,7 @@ paths:
                     type: boolean
                   speech: {type: boolean}
                   translation: {type: boolean}
+                  git_imports: {type: boolean, description: This session can read Git import results.}
                   brand:
                     type: object
                     properties:
@@ -1182,12 +1217,7 @@ components:
               files:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    path: {type: string}
-                    status: {type: string}
-                    slug: {type: string}
-                    version: {type: integer}
+                  $ref: '#/components/schemas/GitFileResult'
   parameters:
     Community:
       name: X-Community
@@ -1290,6 +1320,19 @@ components:
           format: int64
         following:
           type: boolean
+    GitFileResult:
+      type: object
+      required: [path, status]
+      properties:
+        path: {type: string}
+        status: {type: string, description: Publication outcome or safe failure reason.}
+        slug: {type: string, description: Article address under /article/ for a successful import.}
+        version: {type: integer, minimum: 1}
+        code: {type: string, description: First v1 validation diagnostic code.}
+        line: {type: integer, minimum: 1}
+        column: {type: integer, minimum: 1, description: One-based Unicode code point offset on the line.}
+        hint: {type: string, description: Suggested next action.}
+        retryable: {type: boolean, description: An administrator can retry the same merge after resolving this failure.}
     CodeReferences:
       type: array
       maxItems: 8

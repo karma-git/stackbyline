@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Stackbyline · Публикация из Git · v1",
+  "description": "Метаданные одной статьи внутри начального блока YAML. Размер, нормализацию, Markdown, URL и права проверяет приложение.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Заголовок в ленте и на странице. Числа и логические значения в роли заголовка заключайте в кавычки.",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "[^\\p{Z}\\x09-\\x0D\\x85]",
+      "not": {
+        "pattern": "\\x00"
+      }
+    },
+    "description": {
+      "type": "string",
+      "description": "Краткое описание для ленты и поиска.",
+      "maxLength": 400,
+      "not": {
+        "pattern": "\\x00"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "description": "До восьми тегов. CLI дополнительно сравнивает теги в нижнем регистре.",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N}+#._-]*$"
+      },
+      "examples": [
+        [
+          "go",
+          "postgresql"
+        ],
+        [
+          "c++",
+          "базы"
+        ]
+      ]
+    },
+    "related": {
+      "type": "array",
+      "description": "Связи с кодом для поиска из IDE. Поля будут видны читателям.",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/codeRef"
+      }
+    }
+  },
+  "$defs": {
+    "codeRef": {
+      "type": "object",
+      "required": [
+        "repository",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "Логическое имя репозитория, например team/app или org/team/app.",
+          "maxLength": 200,
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$"
+        },
+        "path": {
+          "type": "string",
+          "description": "Путь от корня репозитория через /. Фактический предел в Go составляет 512 байт UTF-8.",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[\\p{L}\\p{M}\\p{N}\\p{P}\\p{S} ]+$",
+          "not": {
+            "pattern": "^ | $|^/|/$|//|[\\\\:]|(^|/)\\.{1,2}(/|$)"
+          },
+          "examples": [
+            "internal/db/pool.go"
+          ]
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Идентификатор с учётом регистра. До 128 байт UTF-8. Если символ не нужен, опустите поле.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[\\p{L}\\p{N}_$][\\p{L}\\p{N}_$.:-]*$",
+          "examples": [
+            "SetPoolSize"
+          ]
+        }
+      }
+    }
+  }
+}

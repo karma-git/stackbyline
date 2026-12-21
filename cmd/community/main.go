@@ -21,6 +21,8 @@ const usage = `community add [--publish | --export] [--title TITLE] [--descripti
 community find [--repository team/project --path FILE [--symbol NAME]] [--query TEXT] [--json]
 community note [--repository team/project --path FILE [--symbol NAME]] [--language LANG] < selection > note.md
 community check FILE.md
+community check --git [--json] FILE.md|DIRECTORY
+community check --git [--json] --path articles/FILE.md -
 community preview FILE.md > preview.html
 community zed file|symbol|search|note|check|preview|draft
 community pull [--edit] SLUG > FILE.md
@@ -35,7 +37,9 @@ Set COMMUNITY_REPOSITORY to supply a default repository for --path.`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, err)
+		if !errors.Is(err, errCheck) {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 }
@@ -54,7 +58,9 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return codeCommand(args, in, out)
 	case "zed":
 		return zed(args[1:], in, out)
-	case "pull", "check", "preview", "draft", "publish", "revision":
+	case "check":
+		return check(args[1:], in, out)
+	case "pull", "preview", "draft", "publish", "revision":
 	default:
 		return errors.New(usage)
 	}
@@ -86,8 +92,8 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if args[0] == "preview" || args[0] == "check" {
-		return render(out, d, args[0] == "check")
+	if args[0] == "preview" {
+		return render(out, d, false)
 	}
 	status := args[0]
 	if status == "publish" {

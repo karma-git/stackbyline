@@ -1,0 +1,31 @@
+# Copy to .github/workflows/articles.yml in the CONTENT repository.
+# Set the repository variable STACKBYLINE_REVISION to a trusted full commit SHA.
+name: Article validation
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  articles:
+    name: Stackbyline articles
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Install trusted CLI outside the checkout
+        env:
+          STACKBYLINE_REVISION: ${{ vars.STACKBYLINE_REVISION }}
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          [[ "$STACKBYLINE_REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Set STACKBYLINE_REVISION to a full commit SHA.'; exit 1; }
+          GOWORK=off GOBIN="$RUNNER_TEMP/bin" go install "github.com/karma-git/stackbyline/cmd/community@$STACKBYLINE_REVISION"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the entire merged catalog
+        run: '"$RUNNER_TEMP/bin/community" check --git articles/'

@@ -12,6 +12,7 @@ Run **task: spawn**, then search for **Stackbyline**. Start tasks from the activ
 - **Find Articles for This File** sends the repository and relative path, **Find Articles for Selected Symbol** adds a single exact identifier. **Search Articles by Text** prompts for the query. Open one of the returned article links from the terminal.
 - **Create Local Note from Selection** creates a private temporary Markdown file and asks the Zed CLI to open it. If the CLI is unavailable, open the printed path. Use Save As to keep the note.
 - **Check Markdown**, **Preview Markdown Locally** and **Create Private Draft…** save the current Markdown buffer first. Preview prints a local HTML link. Delete temporary files after use.
+- Set `COMMUNITY_GIT_DIRECTORY=articles` in the task environment to use strict v1 validation for `.md` files under that worktree directory. **Check Markdown** prints the path, line, column and diagnostic code. Other notes keep the original check. Run `community check --git articles/` from the repository root to verify the whole catalog.
 - **Create Private Draft…** prints the filename and target origin. Only typing `draft` sends the whole saved file. Review code and references for secrets first. Each confirmation creates a new draft. Publication remains an explicit action in Stackbyline or your Git review workflow.
 
 [Zed tasks](https://zed.dev/docs/tasks) · [Snippet extensions](https://zed.dev/docs/extensions/snippets) · [Stackbyline setup](https://github.com/karma-git/stackbyline/blob/main/docs/ide.md)

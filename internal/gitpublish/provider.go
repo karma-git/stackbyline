@@ -26,6 +26,7 @@ type Config struct {
 	Secret     string `json:"secret"`
 	Token      string `json:"token"`
 	Disabled   bool   `json:"disabled"`
+	Validation string `json:"validation,omitempty"`
 }
 
 type File struct {
@@ -105,7 +106,7 @@ func checked(sha string, files []File, count int) (Merge, error) {
 	return Merge{sha, files}, nil
 }
 
-const maxFile = document.MaxBody + (17 << 10)
+const maxFile = document.MaxFile
 
 func Parse(raw []byte) (document.Document, error) {
 	if len(raw) > maxFile {

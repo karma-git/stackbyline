@@ -264,6 +264,14 @@ func TestGitConfig(t *testing.T) {
 	if cfg.git.connections["test"] == nil {
 		t.Fatal("missing connection")
 	}
+	t.Setenv("GIT_CONNECTIONS", "["+strings.TrimSuffix(setting, "}")+`,"validation":"v1"}]`)
+	if err := cfg.loadGit(); err != nil || cfg.git.connections["test"].Validation != "v1" {
+		t.Fatal("v1 connection", err)
+	}
+	t.Setenv("GIT_CONNECTIONS", "["+strings.TrimSuffix(setting, "}")+`,"validation":"v2"}]`)
+	if cfg.loadGit() == nil {
+		t.Fatal("unknown validation version")
+	}
 	t.Setenv("GIT_CONNECTIONS", "["+setting+","+setting+"]")
 	if cfg.loadGit() == nil {
 		t.Fatal("duplicate id")

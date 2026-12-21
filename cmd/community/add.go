@@ -31,7 +31,7 @@ func readDocument(path string, in io.Reader) (document.Document, error) {
 		in = f
 	}
 	// Match the server's import limit, including room for YAML frontmatter.
-	const maxInput = document.MaxBody + (17 << 10)
+	const maxInput = document.MaxFile
 	raw, err := io.ReadAll(io.LimitReader(in, maxInput+1))
 	if err != nil {
 		return document.Document{}, err

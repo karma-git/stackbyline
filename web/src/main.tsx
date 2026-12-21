@@ -23,6 +23,7 @@ import {
   Clock3,
   Compass,
   FilePenLine,
+  GitMerge,
   Hash,
   House,
   LockKeyhole,
@@ -62,6 +63,7 @@ import {
 } from "./ui";
 import { ArticlePage, Profile, Audit } from "./pages";
 import { Tokens } from "./tokens";
+import { GitImports } from "./git-imports";
 import { Review, Translations } from "./translations";
 import { ThemePicker } from "./theme";
 import "./styles.css";
@@ -174,7 +176,7 @@ function SignIn({ session }: { session: Session }) {
   );
 }
 function Account() {
-  const { user, demo: isDemo, privacy } = useSession();
+  const { user, demo: isDemo, privacy, git_imports } = useSession();
   const navigate = useNavigate();
   return (
     <Menu.Root>
@@ -191,6 +193,12 @@ function Account() {
             <UserRound />
             My profile
           </Menu.Item>
+          {git_imports && (
+            <Menu.Item onSelect={() => navigate("/git-imports")}>
+              <GitMerge />
+              Git imports
+            </Menu.Item>
+          )}
           {!showcase && (
             <Menu.Item onSelect={() => navigate("/tokens")}>
               <KeyRound />
@@ -549,7 +557,7 @@ function Directory({ topics }: { topics: Topic[] }) {
 function Workspace() {
   const { data: topics = [], error } = useData<Topic[]>("topics");
   const { pathname } = useLocation();
-  const { user, translation } = useSession();
+  const { user, translation, git_imports } = useSession();
   const canTranslate = translation && user.role !== "member";
   const wide =
     pathname === "/write" ||
@@ -617,6 +625,9 @@ function Workspace() {
                 <Route path="/translations" element={<Translations />} />
               )}
               <Route path="/tokens" element={<Tokens />} />
+              {git_imports && (
+                <Route path="/git-imports" element={<GitImports />} />
+              )}
               <Route path="/audit" element={<Audit />} />
               <Route
                 path="*"
