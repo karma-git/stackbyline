@@ -40,7 +40,13 @@ function articleURL(server, item, draft = false) {
   );
 }
 
-function runCLI(executable, args, input = "", connection) {
+function runCLI(
+  executable,
+  args,
+  input = "",
+  connection,
+  { signal, report } = {},
+) {
   if (executable && !path.isAbsolute(executable)) {
     throw new Error(
       "Set stackbyline.cliPath to the absolute path of community.",
@@ -63,8 +69,18 @@ function runCLI(executable, args, input = "", connection) {
         windowsHide: true,
         timeout: 35000,
         maxBuffer: 8 << 20,
+        signal,
       },
       (error, stdout, stderr) => {
+        if (report && (!error || (error.code === 1 && !stderr && stdout))) {
+          try {
+            return resolve(report(JSON.parse(stdout), !!error));
+          } catch {
+            return reject(
+              new Error("Invalid v1 check response. Update the community CLI."),
+            );
+          }
+        }
         if (!error) return resolve(stdout);
         if (error.code === "ENOENT") {
           return reject(
@@ -93,4 +109,30 @@ function runCLI(executable, args, input = "", connection) {
   });
 }
 
-module.exports = { runCLI, serverOrigin, articleURL };
+function checkArticle(executable, file, input, signal) {
+  const args = ["check", "--git", "--json", "--path", file, "-"];
+  return runCLI(executable, args, input, undefined, {
+    signal,
+    report(data, failed) {
+      const { version, scope, diagnostics } = data;
+      if (
+        version !== "v1" ||
+        scope !== "file" ||
+        !Array.isArray(diagnostics) ||
+        diagnostics.some(
+          (d) =>
+            d.path !== file ||
+            typeof d.code !== "string" ||
+            typeof d.message !== "string" ||
+            !["error", "warning"].includes(d.severity),
+        ) ||
+        diagnostics.some((d) => d.severity === "error") !== failed
+      ) {
+        throw new Error("Invalid check report.");
+      }
+      return diagnostics;
+    },
+  });
+}
+
+module.exports = { runCLI, serverOrigin, articleURL, checkArticle };

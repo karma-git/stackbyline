@@ -51,4 +51,62 @@ exports.run = async function () {
   console.log(
     "Stackbyline host passed: commands, selection, local note, check, preview",
   );
+  if (
+    vscode.workspace
+      .getConfiguration("stackbyline", root)
+      .get("articlesDirectory") === "articles"
+  ) {
+    await checkArticle(root);
+  }
 };
+
+async function checkArticle(root) {
+  const uri = vscode.Uri.joinPath(root, "articles", "karpenter.md");
+  const doc = await vscode.workspace.openTextDocument(uri);
+  const editor = await vscode.window.showTextDocument(doc);
+  const diagnostics = () =>
+    vscode.languages
+      .getDiagnostics(uri)
+      .filter((d) => d.source === "Stackbyline");
+  async function change(text) {
+    const entire = new vscode.Range(
+      new vscode.Position(0, 0),
+      doc.positionAt(doc.getText().length),
+    );
+    assert.ok(await editor.edit((edit) => edit.replace(entire, text)));
+  }
+  async function expectCode(code) {
+    for (let i = 0; i < 80; i++) {
+      const [issue] = diagnostics();
+      if (issue?.code === code) return issue;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail("Expected " + code + " in " + JSON.stringify(diagnostics()));
+  }
+  await editor.edit((edit) => edit.setEndOfLine(vscode.EndOfLine.CRLF));
+  await change("---\r\ntitle: 42\r\n\r\n---\r\nBody");
+  const type = await expectCode("metadata.type");
+  assert.equal(doc.getText(type.range), "42");
+  assert.ok(doc.isDirty);
+  const fields = await vscode.commands.executeCommand(
+    "vscode.executeCompletionItemProvider",
+    uri,
+    new vscode.Position(2, 0),
+  );
+  assert.ok(
+    fields.items.some(
+      (item) =>
+        item.label === "related" && item.detail.startsWith("Stackbyline"),
+    ),
+  );
+  await change("---\r\ntitle: Тест\r\n---\r\nЯ 🦊 [Go](#oops)");
+  const link = await expectCode("link.anchor");
+  assert.equal(link.range.start.character, 5);
+  assert.equal(doc.getText(link.range), "[");
+  await change("---\r\ntitle: Тест\r\n---\r\n## Go\r\n[Go](#go)");
+  await vscode.commands.executeCommand("stackbyline.check");
+  assert.deepEqual(diagnostics(), []);
+  console.log(
+    "Stackbyline host passed: schema fields, unsaved diagnostics, CRLF and UTF-16 ranges, corrected buffer",
+  );
+}

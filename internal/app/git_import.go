@@ -2,11 +2,11 @@ package app
 
 import (
 	"context"
-	"path"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/karma-git/stackbyline/internal/articlecheck"
 	"github.com/karma-git/stackbyline/internal/document"
 	"github.com/karma-git/stackbyline/internal/gitpublish"
 	"github.com/karma-git/stackbyline/internal/translation"
@@ -66,19 +66,34 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha 
 	if err != nil {
 		return gitUnavailable
 	}
-	d, err := gitpublish.Parse(raw)
-	if err != nil {
-		return problem{422, err.Error()}
-	}
-	html, err := renderGitHTML(d.Body)
-	if err != nil {
-		return err
+	var d document.Document
+	var html string
+	switch c.Validation {
+	case articlecheck.Version:
+		checked := articlecheck.Check(file, raw)
+		if len(checked.Diagnostics) > 0 {
+			first := checked.Diagnostics[0]
+			result.Code, result.Line, result.Column = first.Code, first.Start[0], first.Start[1]
+			return problem{422, first.Message}
+		}
+		d, html = checked.Document, checked.HTML
+	case "":
+		d, err = gitpublish.Parse(raw)
+		if err != nil {
+			return problem{422, err.Error()}
+		}
+		html, err = renderGitHTML(d.Body)
+		if err != nil {
+			return err
+		}
+	default:
+		return gitUnavailable
 	}
 	lang := "und"
 	if translation.IsRussian(d) {
 		lang = "ru"
 	}
-	ref := gitRef{ID: c.ID, Source: source, Path: file, SHA: sha, Language: lang, Length: utf8.RuneCountInString(d.Body), Hash: docHash(d)}
+	ref := gitRef{ID: c.ID, Source: source, Path: file, SHA: sha, Language: lang, Length: utf8.RuneCountInString(d.Body), Hash: docHash(d), Validation: c.Validation}
 	var out saved
 	status := "published"
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -122,7 +137,12 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha 
 		} else if err = s.publishGit(ctx, tx, c.Author, &out, ref, d, html); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO git_imports(source,path,sha,request_number,article_id,version) VALUES($1,$2,$3,$4,$5,$6)`, source, file, sha, n, out.ID, out.Version)
+		var receipt int64
+		err = tx.QueryRow(ctx, `INSERT INTO git_imports(source,path,sha,request_number,article_id,version) VALUES($1,$2,$3,$4,$5,$6) RETURNING seq`, source, file, sha, n, out.ID, out.Version).Scan(&receipt)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, saveImportResult, source, file, sha, n, c.Author, status, "", 0, 0, receipt)
 		return err
 	})
 	if err == nil {
@@ -141,10 +161,7 @@ const gitIndex = `setweight(to_tsvector('simple',$2),'A') ||
 func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *saved, ref gitRef, d document.Document, html string) error {
 	var err error
 	if out.ID == 0 {
-		slug := strings.Trim(words.ReplaceAllString(strings.ToLower(strings.TrimSuffix(path.Base(ref.Path), ".md")), "-"), "-")
-		if slug == "" {
-			slug = "article-" + digest(ref.Path)[:12]
-		}
+		slug := articlecheck.Slug(ref.Path)
 		if len(slug) > 80 {
 			return problem{422, "filename produces a slug longer than 80 characters"}
 		}

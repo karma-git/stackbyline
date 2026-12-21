@@ -2,7 +2,7 @@
   "name": "stackbyline",
   "displayName": "Stackbyline",
   "description": "Find engineering articles by file or symbol, turn code into Markdown notes, preview locally and create private Stackbyline drafts.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "karma-git",
   "license": "Apache-2.0",
   "repository": {
@@ -23,6 +23,9 @@
     "knowledge"
   ],
   "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
@@ -153,6 +156,12 @@
     "configuration": {
       "title": "Stackbyline",
       "properties": {
+        "stackbyline.articlesDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Git article directory relative to the workspace root, e.g. articles. Enable v1 checks for unsaved Markdown and YAML field suggestions here. Leave empty to disable."
+        },
         "stackbyline.cliPath": {
           "type": "string",
           "default": "",

@@ -13,12 +13,16 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
 	highlighting "github.com/yuin/goldmark-highlighting/v2"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
 	"go.yaml.in/yaml/v3"
 )
 
 const MaxBody = 256 << 10
+const MaxFrontmatter = 16 << 10
+const MaxFile = MaxBody + MaxFrontmatter + (1 << 10) // includes BOM and delimiters
 
 type Metadata struct {
 	Title       string    `json:"title" yaml:"title"`
@@ -79,28 +83,43 @@ func (d Document) Export() ([]byte, error) {
 	}
 	return []byte("---\n" + string(b) + "---\n" + d.Body), nil
 }
-func Parse(raw string) (Document, error) {
+
+var errMetadata = errors.New("Expected YAML title, description, tags and optional related references")
+
+// Split separates the optional YAML header without decoding or normalizing
+// values. Keep the original line endings and byte lengths for both readers.
+func Split(raw string) (header, body string, err error) {
 	raw = strings.TrimPrefix(raw, "\ufeff")
-	d := Document{Body: raw}
 	line, rest, _ := strings.Cut(raw, "\n")
-	if strings.TrimSuffix(line, "\r") == "---" {
-		var front strings.Builder
-		for {
-			if len(rest) == 0 || front.Len() > 16<<10 {
-				return d, errors.New("Invalid frontmatter")
+	if strings.TrimSuffix(line, "\r") != "---" {
+		return "", raw, nil
+	}
+	start := rest
+	for rest != "" && len(start)-len(rest) <= MaxFrontmatter {
+		size := len(start) - len(rest)
+		line, rest, _ = strings.Cut(rest, "\n")
+		if strings.TrimSuffix(line, "\r") == "---" {
+			if size == 0 {
+				return "", "", errMetadata
 			}
-			line, rest, _ = strings.Cut(rest, "\n")
-			if strings.TrimSuffix(line, "\r") == "---" {
-				break
-			}
-			front.WriteString(line + "\n")
+			return start[:size], rest, nil
 		}
-		dec := yaml.NewDecoder(strings.NewReader(front.String()))
+	}
+	return "", "", errors.New("Invalid frontmatter")
+}
+
+func Parse(raw string) (Document, error) {
+	header, body, err := Split(raw)
+	d := Document{Body: body}
+	if err != nil {
+		return d, err
+	}
+	if header != "" {
+		dec := yaml.NewDecoder(strings.NewReader(header))
 		dec.KnownFields(true)
 		if err := dec.Decode(&d.Metadata); err != nil {
-			return d, errors.New("Expected YAML title, description, tags and optional related references")
+			return d, errMetadata
 		}
-		d.Body = rest
 	}
 	return d, d.Normalize(false)
 }
@@ -122,12 +141,20 @@ var sanitize = func() *bluemonday.Policy {
 }()
 
 func Render(src string) (string, error) {
+	html, _, err := RenderTree(src)
+	return html, err
+}
+
+// RenderTree also returns the exact syntax tree used for the sanitized HTML.
+func RenderTree(src string) (string, ast.Node, error) {
 	var b bytes.Buffer
 	if len(src) > MaxBody {
-		return "", errors.New("document too large")
+		return "", nil, errors.New("document too large")
 	}
-	if err := md.Convert([]byte(src), &b); err != nil {
-		return "", err
+	raw := []byte(src)
+	tree := md.Parser().Parse(text.NewReader(raw))
+	if err := md.Renderer().Render(&b, raw, tree); err != nil {
+		return "", nil, err
 	}
-	return sanitize.Sanitize(b.String()), nil
+	return sanitize.Sanitize(b.String()), tree, nil
 }

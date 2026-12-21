@@ -65,6 +65,13 @@ func zed(args []string, in io.Reader, out io.Writer) error {
 		if !filepath.IsAbs(file) || (ext != ".md" && ext != ".markdown") {
 			return errors.New("save the current buffer as a Markdown file first")
 		}
+		if action == "check" {
+			dir := strings.TrimSuffix(filepath.ToSlash(os.Getenv("COMMUNITY_GIT_DIRECTORY")), "/")
+			name := filepath.ToSlash(os.Getenv("ZED_RELATIVE_FILE"))
+			if dir != "" && strings.HasPrefix(name, dir+"/") && gitFileName(name) {
+				return checkGit(file, name, in, out, false)
+			}
+		}
 		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
 			return errors.New("open a regular Markdown file first")
 		}

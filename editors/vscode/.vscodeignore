@@ -1,6 +1,8 @@
 **/*
 !client.js
 !extension.js
+!validation.js
+!article-frontmatter.v1.schema.json
 !package.json
 !README.md
 !LICENSE

@@ -13,6 +13,7 @@ export type Session = {
   logins: { path: string; label: string }[];
   ranking: boolean;
   translation: boolean;
+  git_imports: boolean;
   speech: boolean;
   public: boolean;
   privacy: boolean;

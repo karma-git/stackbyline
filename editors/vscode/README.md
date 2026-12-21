@@ -18,6 +18,14 @@ Use the Stackbyline submenu or the Command Palette.
 - **Check Markdown** and **Preview Markdown Locally** use the current buffer, including unsaved edits. Run preview again to refresh. The preview has no scripts or network resources.
 - **Create Private Draft…** asks before sending the whole document. Each confirmation creates a new private Stackbyline draft. Remove secrets and confidential code first. Use a pull request or merge request for edits to a Git original.
 
-Local commands work offline. No command runs on save or publishes an article. The static public demo has no API. Use a self-hosted server built from the same revision as the CLI.
+## Git article checks
+
+Set `"stackbyline.articlesDirectory": "articles"` in the workspace folder settings, matching your Git connection. Leave it empty to disable automatic checks. Use the same revision of the CLI, server and extension.
+
+In a trusted workspace, open a `.md` file under the configured directory. The extension sends the unsaved buffer to the local CLI after a 400 ms pause. Try `title: 42`, inspect **Problems**, then quote the title. Use Ctrl+Space for field suggestions inside the opening YAML block, including fields in a `related` entry. **Check Markdown** runs the same v1 check immediately. Outside the directory, it keeps the original single-file check.
+
+Run `community check --git articles/` from the repository root before merging to catch URL collisions and broken links between articles. Check **Account → Git imports** on the server for the result of each merged file.
+
+Local checks work offline without a token. Editing and saving never publish an article. The static public demo has no API.
 
 [Setup and sample project](https://github.com/karma-git/stackbyline/blob/main/docs/ide.md) · [Apache 2.0](https://github.com/karma-git/stackbyline/blob/main/LICENSE)

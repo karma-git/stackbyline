@@ -1,0 +1,13 @@
+[
+  {"name":"minimal","yaml":"title: First","body":"Text"},
+  {"name":"quoted","yaml":"title: \"42\"","body":"Text"},
+  {"name":"reference","yaml":"title: Про БД\ntags: [Go, базы]\nrelated:\n  - repository: org/team/app\n    path: internal/db.go\n    symbol: DB.Query","body":"## Pool\n[Heading](#pool)"},
+  {"name":"number","yaml":"title: 42","body":"Text","error":"metadata.type"},
+  {"name":"duplicate","yaml":"title: First\ntitle: Second","body":"Text","error":"metadata.duplicateKey"},
+  {"name":"unknown","yaml":"title: First\nrelated: [{repository: team/app, path: cmd/test.go, name: Test}]","body":"Text","error":"metadata.unknown"},
+  {"name":"case","yaml":"title: First\ntags: [Go, go]","body":"Text","error":"metadata.duplicate"},
+  {"name":"bytes","yaml":"title: First\nrelated: [{repository: team/app, path: cmd/test.go, symbol: яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя}]","body":"Text","error":"metadata.reference"},
+  {"name":"image","yaml":"title: First","body":"![alt](./diagram.png)","error":"image.source"},
+  {"name":"anchor","yaml":"title: First","body":"# One\n[Go](#two)","error":"link.anchor"},
+  {"name":"empty","yaml":"title: First","body":"<script>bad()</script>","error":"markdown.empty"}
+]

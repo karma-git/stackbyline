@@ -3,6 +3,7 @@
 const vscode = require("vscode");
 const path = require("node:path");
 const { runCLI, serverOrigin, articleURL } = require("./client");
+const { articlePath, registerValidation } = require("./validation");
 const { window, workspace } = vscode;
 const secret = "stackbyline.connection";
 
@@ -185,6 +186,7 @@ async function draft(secrets) {
 
 function activate(context) {
   const { subscriptions, secrets } = context;
+  const checkGit = registerValidation(vscode, subscriptions);
   let panel;
   const actions = {
     connect: () => connect(secrets),
@@ -199,7 +201,9 @@ function activate(context) {
     search: () => find(secrets, "text"),
     note,
     async check() {
-      const result = await run(["check", "-"], editor(true).document.getText());
+      const { document } = editor(true);
+      if (articlePath(workspace, document)) return checkGit(document);
+      const result = await run(["check", "-"], document.getText());
       window.showInformationMessage(result.trim());
     },
     async preview() {

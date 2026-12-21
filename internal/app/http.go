@@ -263,6 +263,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	}
 	if c.git != nil {
 		mux.HandleFunc("POST /hooks/git/{connection}", s.gitHook)
+		mux.HandleFunc("GET /api/git/imports", s.handle(s.gitHistory, true))
 		mux.HandleFunc("POST /api/admin/git/{connection}/retry/{number}", s.handle(s.gitRetry, true))
 	}
 	s.brand = registerBrand(mux, c.Brand)
@@ -315,6 +316,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 			"user": user, "logins": s.logins, "demo": s.Demo, "ranking": s.Ranking, "public": s.Public,
 			"brand": s.brand, "privacy": s.PrivacyFile != "",
 			"translation": s.Translator != nil, "speech": s.Speech != nil,
+			"git_imports": len(s.importConnections(u)) != 0,
 		})
 	}, false))
 	for pattern, fn := range map[string]endpoint{

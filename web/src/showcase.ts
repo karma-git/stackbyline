@@ -253,6 +253,7 @@ export async function request(path: string, method: string, body: unknown) {
       public: false,
       privacy: false,
       translation: false,
+      git_imports: false,
       speech: false,
     };
   }

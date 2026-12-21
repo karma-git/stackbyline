@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/karma-git/stackbyline/internal/articlecheck"
 	"github.com/karma-git/stackbyline/internal/document"
 	"github.com/karma-git/stackbyline/internal/gitpublish"
 	"github.com/karma-git/stackbyline/internal/store/db"
@@ -37,6 +39,9 @@ func (c *Config) loadGit() error {
 	}
 	g := &gitPublishing{connections: map[string]*gitConnection{}}
 	for _, cfg := range entries {
+		if cfg.Validation != "" && cfg.Validation != articlecheck.Version {
+			return errors.New("unknown Git article validation version")
+		}
 		if cfg.Disabled {
 			continue
 		}
@@ -60,13 +65,14 @@ func (c *Config) loadGit() error {
 }
 
 type gitRef struct {
-	ID       string `json:"id"`
-	Source   string `json:"source"`
-	Path     string `json:"path"`
-	SHA      string `json:"sha"`
-	Language string `json:"language"`
-	Length   int    `json:"length"`
-	Hash     string `json:"hash"`
+	ID         string `json:"id"`
+	Source     string `json:"source"`
+	Path       string `json:"path"`
+	SHA        string `json:"sha"`
+	Language   string `json:"language"`
+	Length     int    `json:"length"`
+	Hash       string `json:"hash"`
+	Validation string `json:"validation,omitempty"`
 }
 
 type revision struct {
@@ -96,7 +102,19 @@ func (s *server) gitBody(ctx context.Context, ref *gitRef) (string, error) {
 	if err != nil {
 		return "", gitUnavailable
 	}
-	d, err := gitpublish.Parse(raw)
+	var d document.Document
+	switch ref.Validation {
+	case "":
+		d, err = gitpublish.Parse(raw)
+	case articlecheck.Version:
+		var invalid *articlecheck.Diagnostic
+		d, invalid = articlecheck.ParseV1(ref.Path, raw)
+		if invalid != nil {
+			return "", gitUnavailable
+		}
+	default:
+		return "", gitUnavailable
+	}
 	if err != nil || docHash(d) != ref.Hash {
 		return "", gitUnavailable
 	}
@@ -137,9 +155,7 @@ func (s *server) gitHook(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	if err = s.importMerge(ctx, w, conn, n); err != nil {
+	if err = s.importMerge(r.Context(), w, conn, n); err != nil {
 		fail(w, err)
 	}
 }
@@ -157,13 +173,22 @@ func (s *server) gitRetry(w http.ResponseWriter, r *http.Request, u db.User) err
 }
 
 type importResult struct {
-	Path    string `json:"path"`
-	Status  string `json:"status"`
-	Slug    string `json:"slug,omitempty"`
-	Version int    `json:"version,omitempty"`
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Slug      string `json:"slug,omitempty"`
+	Version   int    `json:"version,omitempty"`
+	Code      string `json:"code,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Column    int    `json:"column,omitempty"`
+	Hint      string `json:"hint,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
 
 func (s *server) importMerge(ctx context.Context, w http.ResponseWriter, conn *gitConnection, n int64) error {
+	// Both entry points have authenticated the caller. A provider can close
+	// its socket before the last file finishes. Keep a bounded synchronous job.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
 	merge, err := conn.Merged(ctx, n)
 	if err != nil {
 		return problem{502, "Could not verify merged request and complete file list"}
@@ -176,7 +201,13 @@ func (s *server) importMerge(ctx context.Context, w http.ResponseWriter, conn *g
 		}
 		result := importResult{Path: f.Path}
 		if f.Removed || f.Previous != "" {
+			if !conn.Includes(f.Path) {
+				result.Path = f.Previous
+			}
 			result.Status = "manual review required for deletion or rename"
+		} else if ctx.Err() != nil {
+			result.Status = gitUnavailable.message
+			retry = true
 		} else if err = s.importFile(ctx, conn, n, merge.SHA, &result); err != nil {
 			result.Status = "import failed; retry this merge"
 			var p problem
@@ -187,7 +218,12 @@ func (s *server) importMerge(ctx context.Context, w http.ResponseWriter, conn *g
 				retry = true
 			}
 		}
+		result.guidance()
 		results = append(results, result)
+	}
+	if err := s.recordFailures(ctx, conn, n, merge.SHA, results); err != nil {
+		log.Printf("could not save Git import failures for connection %q, request %d", conn.ID, n)
+		retry = true
 	}
 	if retry {
 		w.Header().Set("Content-Type", "application/json")
