@@ -20,7 +20,7 @@ func (s *server) bind(ctx context.Context) error {
 	mode, issuer := "corporate", s.Issuer
 	if s.Demo {
 		mode, issuer = "demo", "demo"
-	} else if s.Public {
+	} else if s.publicInstance() {
 		mode = "public"
 	}
 	if s.DexMigrationIssuer != "" {
@@ -90,7 +90,7 @@ func (s *server) published(r *http.Request) ([]post, error) {
  CASE WHEN $1::text<>'' THEN a.git_source END,CASE WHEN $1<>'' THEN a.body_html ELSE '' END,
  coalesce(e.title,''),coalesce(e.description,''),CASE WHEN $1<>'' THEN coalesce(e.body_html,'') ELSE '' END,
  e.version IS NOT NULL, coalesce(e.version<>a.version,false),a.search @@ websearch_to_tsquery('simple',$2)
- FROM articles a JOIN users u ON a.author_id=u.id `+englishJoin+` WHERE a.status='published'
+ FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedEnglish()+` WHERE a.status='published'
  AND ($1='' OR a.slug=$1) AND ($2::text='' OR a.search @@ websearch_to_tsquery('simple',$2)
  OR e.search @@ websearch_to_tsquery('simple',$2))
  ORDER BY a.published_at DESC,a.id DESC LIMIT 21 OFFSET $3`, slug, q, publicOffset(r))
@@ -140,7 +140,7 @@ func (s *server) accessPage(w http.ResponseWriter, r *http.Request, u db.User) e
 		title, other = "Sign up", "/sign-in"
 	}
 	params := url.Values{}
-	if target := r.URL.Query().Get("return_to"); authorDestination.MatchString(target) {
+	if target := r.URL.Query().Get("return_to"); s.allowAuthorDestination(target) {
 		params.Set("return_to", target)
 		other += "?" + params.Encode()
 	}
@@ -159,7 +159,7 @@ func (s *server) accessPage(w http.ResponseWriter, r *http.Request, u db.User) e
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	return publicPage.Execute(w, object{
 		"Title": title, "Brand": s.brand, "Privacy": s.PrivacyFile != "",
-		"Access": true, "Signup": signup, "Other": other, "Logins": links,
+		"Comments": s.Comments, "Access": true, "Signup": signup, "Other": other, "Logins": links,
 		"Unknown": signup && r.URL.Query().Get("new") == "1",
 	})
 }

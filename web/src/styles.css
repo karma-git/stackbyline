@@ -514,7 +514,7 @@ nav .browse {
 .reactions .liked {
   color: var(--accent);
 }
-.reactions > span {
+.reactions > span:not(:first-child) {
   border-left: 1px solid var(--line);
   padding-left: 18px;
   line-height: 1.1;

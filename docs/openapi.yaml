@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     Try a GET request with your current browser session. Start with `GET /api/me` to check your sign-in status.
-    Scoped bearer tokens work on the documented endpoints. Reader and audio accept only Read tokens.
+    Scoped bearer tokens work on the documented endpoints. The running server lists only enabled operations.
     For writes, use an API client with `X-Community: 1` and a matching Origin when present.
 security:
 - session: []
@@ -117,6 +117,29 @@ paths:
                     type: boolean
                   public:
                     type: boolean
+                  features:
+                    type: object
+                    description: Instance capabilities at startup. Per-user access still depends on the session, roles and token scope.
+                    additionalProperties: {type: boolean}
+                    properties:
+                      demo: {type: boolean}
+                      gravatar: {type: boolean}
+                      social: {type: boolean}
+                      comments: {type: boolean}
+                      endorsements: {type: boolean}
+                      git: {type: boolean}
+                      reader: {type: boolean}
+                      public_read: {type: boolean}
+                      cloudflare_tunnel: {type: boolean}
+                      mcp: {type: boolean}
+                      speech: {type: boolean}
+                      translation: {type: boolean}
+                      ranking: {type: boolean}
+                      oidc: {type: boolean}
+                      okta: {type: boolean}
+                      google: {type: boolean}
+                      github: {type: boolean}
+                      telegram: {type: boolean}
                   speech: {type: boolean}
                   translation: {type: boolean}
                   git_imports: {type: boolean, description: This session can read Git import results.}
@@ -456,7 +479,7 @@ paths:
                 items:
                   type: object
                   properties:
-                    lang: {type: string, enum: [ru,en]}
+                    lang: {$ref: '#/components/schemas/ArticleLanguage'}
                     version: {type: integer}
                     state: {type: string, enum: [none,queued,failed,ready]}
                     url: {type: string}
@@ -474,7 +497,7 @@ paths:
               type: object
               required: [lang, version]
               properties:
-                lang: {type: string, enum: [ru,en]}
+                lang: {$ref: '#/components/schemas/ArticleLanguage'}
                 version: {type: integer, minimum: 1}
       responses:
         '200': {description: Job already exists or was queued}
@@ -485,7 +508,7 @@ paths:
     get:
       tags: [Translation and audio]
       summary: Current narration, guest access only on public instances
-      description: Accepts a session or a Read token on private instances.
+      description: Private instances require a session. Reader also allows a Read token for background playback when enabled.
       security: [{session: []}, {token: []}, {}]
       parameters:
       - {name: asset, in: path, required: true, schema: {type: string}}
@@ -623,7 +646,7 @@ paths:
           type: string
       - name: lang
         in: query
-        schema: {type: string, enum: [ru,en]}
+        schema: {$ref: '#/components/schemas/ArticleLanguage'}
       responses:
         '200':
           description: Success
@@ -846,9 +869,11 @@ paths:
                           type: integer
                           format: int64
                         endorsements:
+                          x-feature: endorsements
                           type: integer
                           format: int64
                         endorsed:
+                          x-feature: endorsements
                           type: boolean
         default:
           description: Access denied, validation error, version conflict or server
@@ -1207,6 +1232,7 @@ paths:
 components:
   responses:
     GitResults:
+      x-feature: git
       description: Per-file outcome. Retry on HTTP 503. Successful files are idempotent.
       content:
         application/json:
@@ -1226,6 +1252,7 @@ components:
       schema: {type: string, enum: ['1']}
   requestBodies:
     Revision:
+      x-feature: translation
       required: true
       content:
         application/json:
@@ -1235,8 +1262,8 @@ components:
             properties:
               version: {type: integer, minimum: 1}
   securitySchemes:
-    githubSignature: {type: apiKey, in: header, name: X-Hub-Signature-256}
-    gitlabWebhook: {type: apiKey, in: header, name: X-Gitlab-Token}
+    githubSignature: {x-feature: git, type: apiKey, in: header, name: X-Hub-Signature-256}
+    gitlabWebhook: {x-feature: git, type: apiKey, in: header, name: X-Gitlab-Token}
     session:
       type: apiKey
       name: session
@@ -1245,7 +1272,9 @@ components:
       type: http
       scheme: bearer
   schemas:
+    ArticleLanguage: {type: string, enum: [ru, en]}
     ReaderArticle:
+      x-feature: reader
       type: object
       required: [id, revision, title, description, author, tags, minutes]
       properties:
@@ -1258,11 +1287,12 @@ components:
         minutes: {type: integer, minimum: 1}
         html: {type: string, description: Present only in the article response}
         audio:
+          x-feature: speech
           type: object
           required: [url, language]
           properties:
             url: {type: string, description: Origin-relative URL of a ready recording}
-            language: {type: string, enum: [ru, en]}
+            language: {$ref: '#/components/schemas/ArticleLanguage'}
     Avatar:
       type: string
       nullable: true
@@ -1302,9 +1332,11 @@ components:
           type: integer
           format: int64
         followers:
+          x-feature: social
           type: integer
           format: int64
         following:
+          x-feature: social
           type: boolean
         karma:
           type: integer
@@ -1319,8 +1351,10 @@ components:
           type: integer
           format: int64
         following:
+          x-feature: social
           type: boolean
     GitFileResult:
+      x-feature: git
       type: object
       required: [path, status]
       properties:
@@ -1443,12 +1477,15 @@ components:
           type: string
           nullable: true
         comments:
+          x-feature: comments
           type: integer
           format: int64
         votes:
+          x-feature: social
           type: integer
           format: int64
         voted:
+          x-feature: social
           type: boolean
         bookmarked:
           type: boolean
@@ -1458,9 +1495,11 @@ components:
         related:
           $ref: '#/components/schemas/CodeReferences'
         git:
+          x-feature: git
           type: boolean
           description: Git-backed original. Use export for Markdown and change the source by PR or MR.
         english:
+          x-feature: translation
           type: object
           nullable: true
           properties:
@@ -1511,12 +1550,15 @@ components:
           type: string
           nullable: true
         comments:
+          x-feature: comments
           type: integer
           format: int64
         votes:
+          x-feature: social
           type: integer
           format: int64
         voted:
+          x-feature: social
           type: boolean
         bookmarked:
           type: boolean
@@ -1525,8 +1567,10 @@ components:
         html:
           type: string
         following:
+          x-feature: social
           type: boolean
         discussion:
+          x-feature: comments
           type: array
           items:
             type: object
@@ -1548,7 +1592,7 @@ components:
     Saved:
       type: object
       properties:
-        translation_url: {type: string, format: uri}
+        translation_url: {x-feature: translation, type: string, format: uri}
         id:
           type: integer
           format: int64

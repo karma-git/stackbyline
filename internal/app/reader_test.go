@@ -11,7 +11,7 @@ import (
 func TestReaderPublic(t *testing.T) {
 	ctx := t.Context()
 	pool := testPool(t)
-	h, err := New(ctx, Config{Public: true, Media: t.TempDir(), Brand: BrandConfig{Name: "Engineering"}}, pool)
+	h, err := New(ctx, Config{Reader: true, Public: true, Media: t.TempDir(), Brand: BrandConfig{Name: "Engineering"}}, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestReaderAccessAndAudio(t *testing.T) {
 	ctx := t.Context()
 	pool := testPool(t)
 	synth := &fakeSpeech{}
-	cfg := Config{Demo: true, Media: t.TempDir(), Speech: synth, Voices: map[string]string{"ru": "voice1"}}
+	cfg := Config{Reader: true, Demo: true, Media: t.TempDir(), Speech: synth, Voices: map[string]string{"ru": "voice1"}}
 	h, err := New(ctx, cfg, pool)
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +124,20 @@ func TestReaderAccessAndAudio(t *testing.T) {
 	publish := issue(author, "publish")
 	call(publish, detail, 403)
 	call(publish, url, 403)
+	withReader := h
+	withoutReader := cfg
+	withoutReader.Reader = false
+	h, err = New(ctx, withoutReader, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(read, detail, 404)
+	call(read, url, 404)
+	call(read, "/api/articles/"+a.Slug, 200)
+	web := client{h, member.cookie}
+	web.call(t, "GET", url, nil, 200)
+	h = withReader
+	call(read, url, 200)
 	cfg.Voices["ru"] = "changed"
 	mustContain(t, call(read, detail, 200), "audio", false)
 	call(read, url, 404)

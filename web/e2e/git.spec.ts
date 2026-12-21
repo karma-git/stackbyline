@@ -9,7 +9,14 @@ test("Git imports show successes and fixes per file and keep retry admin-only", 
     const response = await route.fetch();
     const me = await response.json();
     if (admin) me.user.role = "admin";
-    await route.fulfill({ response, json: { ...me, git_imports: true } });
+    await route.fulfill({
+      response,
+      json: {
+        ...me,
+        features: { ...me.features, git: true },
+        git_imports: true,
+      },
+    });
   });
   const merge = {
     connection: "engineering",
@@ -115,7 +122,10 @@ test("Git imports show successes and fixes per file and keep retry admin-only", 
   await page.getByRole("button", { name: "Latest imports" }).click();
   await expect(page.getByText("Access denied")).toBeVisible();
   admin = true;
-  await page.reload();
+  // Demo deliberately does not serve the /git-imports deep link.
+  await page.goto("/");
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Git imports" }).click();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Retry merge" }).click();
   await expect(
@@ -137,8 +147,7 @@ test("accounts without an assigned Git project never request import history", as
   await expect(page.getByRole("menuitem", { name: "Git imports" })).toHaveCount(
     0,
   );
-  await page.goto("/git-imports");
-  await expect(page.getByText(/Page not found/)).toBeVisible();
+  expect((await page.goto("/git-imports"))?.status()).toBe(404);
   expect(requests).toEqual([]);
 });
 

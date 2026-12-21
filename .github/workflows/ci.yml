@@ -61,6 +61,11 @@ jobs:
       - run: node web/fixtures/reader.mjs
       - name: Browser flows
         env:
+          ENABLE_GRAVATAR: "true"
+          ENABLE_SOCIAL: "true"
+          ENABLE_ENDORSEMENTS: "true"
+          ENABLE_COMMENTS: "true"
+          ENABLE_READER: "true"
           ENABLE_MCP: "true"
           ENABLE_TRANSLATION: "true"
           RELAY_LOCAL_PILOT: "true"
@@ -77,3 +82,13 @@ jobs:
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/readyz
           npm --prefix web test
           (cd web && node fixtures/showcase.mjs)
+      - name: Minimal browser profile
+        env:
+          TEST_MINIMAL: "1"
+          TEST_ORIGIN: http://127.0.0.1:35494
+        run: |
+          DATABASE_URL="$TEST_DATABASE_URL" bin/server --demo --enable-mcp --base-url="$TEST_ORIGIN" --listen=127.0.0.1:35494 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$TEST_ORIGIN/readyz"
+          npm --prefix web test -- minimal.spec.ts docs.spec.ts mcp.spec.ts

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"regexp"
 	"time"
 
@@ -26,9 +25,9 @@ type r2Store struct {
 	bucket string
 }
 
-func loadR2() (objectStore, error) {
-	account, bucket := os.Getenv("R2_ACCOUNT_ID"), os.Getenv("R2_PRIVATE_BUCKET")
-	id, key := os.Getenv("R2_ACCESS_KEY_ID"), os.Getenv("R2_SECRET_ACCESS_KEY")
+func loadR2(get func(string) string) (objectStore, error) {
+	account, bucket := get("R2_ACCOUNT_ID"), get("R2_PRIVATE_BUCKET")
+	id, key := get("R2_ACCESS_KEY_ID"), get("R2_SECRET_ACCESS_KEY")
 	if account == "" && bucket == "" && id == "" && key == "" {
 		return nil, nil
 	}

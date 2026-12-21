@@ -59,6 +59,9 @@ func (s *server) seed(ctx context.Context) error {
 			if _, e := tx.Exec(ctx, "UPDATE articles SET published_at=$2 WHERE id=$1", a.ID, time.Now().Add(-time.Duration(2+8*i)*time.Hour)); e != nil {
 				return e
 			}
+			if !s.Social {
+				return nil
+			}
 			for j, uid := range ids[1:] {
 				if uid == ids[author] || j == i%4 {
 					continue
@@ -75,12 +78,15 @@ func (s *server) seed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if i < 3 {
+		if s.Comments && i < 3 {
 			msg := []string{"How do you handle the warm-up period for a new node pool?", "Checking the rows removed by the filter helped us find a similar issue.", "Checking the URL on back navigation caught a subtle bug in our filters."}[i]
 			if _, err = s.pool.Exec(ctx, "INSERT INTO comments(article_id,author_id,body) VALUES($1,$2,$3)", a.ID, ids[4], msg); err != nil {
 				return err
 			}
 		}
+	}
+	if !s.Social {
+		return nil
 	}
 	_, err := s.pool.Exec(ctx, "INSERT INTO tag_follows VALUES ($1,'kubernetes'),($1,'go'),($1,'postgresql')", ids[0])
 	return err

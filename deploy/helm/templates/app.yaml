@@ -37,6 +37,9 @@ spec:
       containers:
         - name: app
           image: {{ .Values.image | quote }}
+          {{- with .Values.args }}
+          args: {{ toJson . }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 3000
@@ -53,7 +56,25 @@ spec:
               value: "false"
             - name: MEDIA_DIR
               value: /data
+            {{- if .Values.configMap }}
+            - name: STACKBYLINE_CONFIG
+              value: /etc/stackbyline/stackbyline.yaml
+            {{- end }}
+            {{- range $name, $value := .Values.features }}
+            {{- if not (kindIs "invalid" $value) }}
+            {{- if not (kindIs "bool" $value) }}
+            {{- fail (printf "features.%s must be a boolean or null" $name) }}
+            {{- end }}
+            - name: {{ $name | quote }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
           volumeMounts:
+            {{- if .Values.configMap }}
+            - name: config
+              mountPath: /etc/stackbyline
+              readOnly: true
+            {{- end }}
             - name: media
               mountPath: /data
           resources:
@@ -73,6 +94,11 @@ spec:
             failureThreshold: 30
             periodSeconds: 5
       volumes:
+        {{- if .Values.configMap }}
+        - name: config
+          configMap:
+            name: {{ .Values.configMap | quote }}
+        {{- end }}
         - name: media
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-media

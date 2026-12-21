@@ -41,7 +41,7 @@ func (s *server) reader(w http.ResponseWriter, r *http.Request, _ db.User) error
 	// Match the voice and publication checks in audio(). Never synthesize
 	// speech or fetch any audio bytes when building a page of results.
 	profile := func(lang string) string {
-		if s.Speech == nil || s.Voices[lang] == "" {
+		if s.Speech == nil || s.Voices[lang] == "" || (lang == "en" && s.Translator == nil) {
 			return ""
 		}
 		return s.voiceProfile(lang)
@@ -53,7 +53,7 @@ func (s *server) reader(w http.ResponseWriter, r *http.Request, _ db.User) error
  CASE WHEN $1<>'' THEN a.git_source END,
  coalesce(voice.asset,''), coalesce(voice.lang,'')
  FROM (
-     SELECT * FROM articles WHERE status='published' AND ($1::text='' OR slug=$1)
+     SELECT * FROM `+s.articleSource()+` visible WHERE status='published' AND ($1::text='' OR slug=$1)
      ORDER BY published_at DESC,id DESC LIMIT $4 OFFSET $5
  ) a JOIN users u ON a.author_id=u.id
  LEFT JOIN LATERAL (

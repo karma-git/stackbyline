@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Camera, Search, Upload, X } from "lucide-react";
-import { type User, mutate, notify } from "./api";
+import { type User, mutate, notify, useSession } from "./api";
 import { Avatar } from "./art";
 import { Button } from "./ui";
 
@@ -92,6 +92,7 @@ export function AvatarEditor({ user }: { user: User }) {
 }
 
 function PhotoForm({ user, close }: { user: User; close: () => void }) {
+  const { features } = useSession();
   const file = useRef<HTMLInputElement>(null);
   const email = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<HTMLCanvasElement | null>(null);
@@ -180,43 +181,45 @@ function PhotoForm({ user, close }: { user: User; close: () => void }) {
           <small className="block mt-2">Up to 5 MiB · Cropped to fit</small>
         </div>
       </div>
-      <form
-        className="photo-lookup"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy) void run(() => pick(gravatar(email.current!.value)));
-        }}
-      >
-        <label htmlFor="gravatar-email" className="font-semibold">
-          Import from Gravatar
-        </label>
-        <div className="flex items-center gap-2 my-2">
-          <input
-            type="email"
-            placeholder="you@example.com"
-            autoComplete="off"
-            className="field min-w-0"
-            id="gravatar-email"
-            ref={email}
-            required
-            maxLength={254}
-            aria-describedby="photo-privacy"
-            disabled={busy}
-            onChange={() => {
-              setError("");
-              setPreview(null);
-            }}
-          />
-          <Button variant="outline" disabled={busy}>
-            <Search />
-            Find
-          </Button>
-        </div>
-        <small id="photo-privacy" className="block">
-          Find sends a hash of your email to Gravatar. We save only the picture
-          you choose.
-        </small>
-      </form>
+      {features.gravatar && (
+        <form
+          className="photo-lookup"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy) void run(() => pick(gravatar(email.current!.value)));
+          }}
+        >
+          <label htmlFor="gravatar-email" className="font-semibold">
+            Import from Gravatar
+          </label>
+          <div className="flex items-center gap-2 my-2">
+            <input
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="off"
+              className="field min-w-0"
+              id="gravatar-email"
+              ref={email}
+              required
+              maxLength={254}
+              aria-describedby="photo-privacy"
+              disabled={busy}
+              onChange={() => {
+                setError("");
+                setPreview(null);
+              }}
+            />
+            <Button variant="outline" disabled={busy}>
+              <Search />
+              Find
+            </Button>
+          </div>
+          <small id="photo-privacy" className="block">
+            Find sends a hash of your email to Gravatar. We save only the
+            picture you choose.
+          </small>
+        </form>
+      )}
       {error && (
         <p role="alert" className="text-sm mt-3 text-error">
           {error}

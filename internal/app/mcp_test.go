@@ -94,7 +94,7 @@ func TestMCPAccess(t *testing.T) {
 	writer := issueMCPToken(t, owner, "draft")
 	off := writer
 	off.h = disabled
-	if code := off.request(t, "tools/list", object{}, "").Code; code != 404 && code != 405 {
+	if code := off.request(t, "tools/list", object{}, "").Code; code != 404 {
 		t.Fatalf("disabled MCP returned %d", code)
 	}
 	if code := owner.send("POST", "/mcp", object{}).Code; code != 401 {
@@ -125,7 +125,7 @@ func TestMCPAccess(t *testing.T) {
 }
 
 func TestMCPArticleContract(t *testing.T) {
-	cfg := Config{Demo: true, MCP: true, Origin: "http://localhost:3000", Media: t.TempDir()}
+	cfg := Config{Demo: true, Social: true, MCP: true, Origin: "http://localhost:3000", Media: t.TempDir()}
 	h, err := New(t.Context(), cfg, testPool(t))
 	if err != nil {
 		t.Fatal(err)

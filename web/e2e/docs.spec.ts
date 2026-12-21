@@ -1,12 +1,23 @@
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 
 test("Swagger UI serves this build's API and only executes GET requests", async ({
   page,
   baseURL,
 }) => {
-  const spec = parse(readFileSync("../docs/openapi.yaml", "utf8"));
+  const spec = parse(await (await page.request.get("/openapi.yaml")).text());
+  const { features } = await (await page.request.get("/api/me")).json();
+  for (const [path, enabled] of Object.entries({
+    "/api/me": true,
+    "/api/follow": features.social,
+    "/api/endorse": features.endorsements,
+    "/api/articles/{articleId}/comments": features.comments,
+    "/api/reader": features.reader,
+    "/api/git/imports": features.git,
+    "/api/translations": features.translation,
+    "/audio/{asset}": features.speech,
+  }))
+    expect(path in spec.paths, path).toBe(enabled);
   const operations = Object.values(spec.paths).flatMap((path) =>
     Object.keys(path as object).filter((key) =>
       /^(get|post|delete|put|patch)$/.test(key),

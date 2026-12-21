@@ -35,7 +35,7 @@
   <div class="access">
     <h1>{{.Title}}</h1>
     <p>{{if .Unknown}}We couldn't find a profile for that account. Create one below or sign in with a different provider.
-    {{else if .Signup}}Create your {{.Brand.Name}} profile to save articles and join the discussion.
+    {{else if .Signup}}Create your {{.Brand.Name}} profile to save articles{{if .Comments}} and join the discussion{{end}}.
     {{else}}Welcome back. Use the same account you used to join {{.Brand.Name}}.{{end}}</p>
     {{range .Logins}}
     <a class="provider" href="{{.Href}}">

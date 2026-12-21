@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, handleError, mutate, refresh, useData, useSession } from "./api";
 import { Button, Pending } from "./ui";
 export function Tokens() {
-  const { user } = useSession();
+  const { user, features } = useSession();
   const { data, error } =
     useData<{ id: number; scope: string; expires_at: string }[]>("tokens");
   const [value, setValue] = useState("");
@@ -17,8 +17,8 @@ export function Tokens() {
       <h1>API tokens</h1>
       <section className="card p-6 mt-5">
         <p>
-          Use a token with the community CLI or MCP. Tokens expire after 30
-          days.
+          Use a token with the community CLI{features.mcp && " or MCP"}. Tokens
+          expire after 30 days.
         </p>
         <p className="mt-3">
           Read allows pulling articles you can access. Draft adds writing

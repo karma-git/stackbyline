@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -131,7 +132,7 @@ func TestR2PrivateObject(t *testing.T) {
 	t.Setenv("R2_PRIVATE_BUCKET", "test-private")
 	t.Setenv("R2_ACCESS_KEY_ID", "fixture")
 	t.Setenv("R2_SECRET_ACCESS_KEY", "fixture")
-	backend, err := loadR2()
+	backend, err := loadR2(os.Getenv)
 	if err != nil {
 		t.Fatal(err)
 	}

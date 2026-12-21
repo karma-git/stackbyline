@@ -62,44 +62,59 @@ func (s *server) editProfile(w http.ResponseWriter, r *http.Request, u db.User) 
 }
 
 func (s *server) topics(w http.ResponseWriter, r *http.Request, u db.User) error {
-	data, err := s.list(r, `SELECT tag,count(*) articles, EXISTS(SELECT FROM tag_follows f WHERE f.follower=$1 AND f.tag=t.tag) following
- FROM articles a CROSS JOIN unnest(a.tags) AS t(tag) WHERE status='published' GROUP BY t.tag ORDER BY articles DESC,tag`, u.ID)
+	cols := "tag,count(*) articles"
+	if s.Social {
+		cols += ", EXISTS(SELECT FROM tag_follows f WHERE f.follower=@me AND f.tag=t.tag) following"
+	}
+	data, err := s.list(r, `SELECT `+cols+`
+ FROM `+s.articleSource()+` a CROSS JOIN unnest(a.tags) AS t(tag) WHERE status='published' GROUP BY t.tag ORDER BY articles DESC,tag`, pgx.NamedArgs{"me": u.ID})
 	if err != nil {
 		return err
 	}
 	return reply(w, data)
 }
 
-const authors = `SELECT u.id,u.name,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, count(a.id) articles,
- (SELECT count(*) FROM author_follows WHERE author=u.id) followers,
- EXISTS(SELECT FROM author_follows WHERE follower=$1 AND author=u.id) following,
- CASE WHEN $2::boolean THEN COALESCE(sum((SELECT sum(delta) FROM reputation_events WHERE article_id=a.id)),0) END karma
- FROM users u LEFT JOIN articles a ON a.author_id=u.id AND a.status='published' `
+func (c Config) authors() string {
+	cols := `SELECT u.id,u.name,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar, count(a.id) articles`
+	if c.Social {
+		cols += `,(SELECT count(*) FROM author_follows WHERE author=u.id) followers,
+ EXISTS(SELECT FROM author_follows WHERE follower=@me AND author=u.id) following`
+	}
+	return cols + `,CASE WHEN @ranking::boolean THEN COALESCE(sum((SELECT sum(delta) FROM reputation_events WHERE article_id=a.id)),0) END karma
+ FROM users u LEFT JOIN ` + c.articleSource() + ` a ON a.author_id=u.id AND a.status='published' `
+}
 
 func (s *server) people(w http.ResponseWriter, r *http.Request, u db.User) error {
 	q := r.URL.Query()
-	data, err := s.list(r, authors+`WHERE ($3::text='' OR u.name ILIKE '%'||$3||'%' OR u.bio ILIKE '%'||$3||'%' OR EXISTS
- (SELECT 1 FROM articles p,unnest(p.tags) t WHERE p.author_id=u.id AND p.status='published' AND t ILIKE '%'||$3||'%'))
- AND ($4::text='' OR EXISTS(SELECT FROM articles p WHERE p.author_id=u.id AND p.status='published' AND p.tags @> ARRAY[$4]))
- GROUP BY u.id ORDER BY karma DESC,articles DESC,u.id LIMIT 100 OFFSET $5`, u.ID, s.Ranking, q.Get("q"), q.Get("tag"), max(0, number(q.Get("offset"))))
+	data, err := s.list(r, s.authors()+`WHERE (@q::text='' OR u.name ILIKE '%'||@q||'%' OR u.bio ILIKE '%'||@q||'%' OR EXISTS
+ (SELECT 1 FROM `+s.articleSource()+` p,unnest(p.tags) t WHERE p.author_id=u.id AND p.status='published' AND t ILIKE '%'||@q||'%'))
+ AND (@tag::text='' OR EXISTS(SELECT FROM `+s.articleSource()+` p WHERE p.author_id=u.id AND p.status='published' AND p.tags @> ARRAY[@tag]))
+ GROUP BY u.id ORDER BY karma DESC,articles DESC,u.id LIMIT 100 OFFSET @offset`, pgx.NamedArgs{
+		"me": u.ID, "ranking": s.Ranking, "q": q.Get("q"), "tag": q.Get("tag"), "offset": max(0, number(q.Get("offset"))),
+	})
 	if err != nil {
 		return err
 	}
 	return reply(w, data)
 }
 func (s *server) profile(w http.ResponseWriter, r *http.Request, u db.User) error {
-	person, err := s.list(r, authors+" WHERE u.id=$3 GROUP BY u.id", u.ID, s.Ranking, id(r))
+	args := pgx.NamedArgs{"me": u.ID, "ranking": s.Ranking, "user": id(r)}
+	person, err := s.list(r, s.authors()+" WHERE u.id=@user GROUP BY u.id", args)
 	if err != nil {
 		return err
 	}
 	if len(person) == 0 {
 		return missing
 	}
-	skills, err := s.list(r, `SELECT t.tag,count(*) articles,
- (SELECT count(*) FROM endorsements e WHERE e.recipient=$2 AND e.tag=t.tag) endorsements,
- EXISTS(SELECT FROM endorsements e WHERE e.endorser=$1 AND e.recipient=$2 AND e.tag=t.tag) endorsed
- FROM articles a CROSS JOIN unnest(a.tags) t(tag) WHERE a.status='published' AND a.author_id=$2
- GROUP BY t.tag ORDER BY articles DESC,endorsements DESC,t.tag`, u.ID, id(r))
+	cols, order := "t.tag,count(*) articles", "articles DESC,t.tag"
+	if s.Endorsements {
+		cols += `,(SELECT count(*) FROM endorsements e WHERE e.recipient=@user AND e.tag=t.tag) endorsements,
+ EXISTS(SELECT FROM endorsements e WHERE e.endorser=@me AND e.recipient=@user AND e.tag=t.tag) endorsed`
+		order = "articles DESC,endorsements DESC,t.tag"
+	}
+	skills, err := s.list(r, `SELECT `+cols+`
+ FROM `+s.articleSource()+` a CROSS JOIN unnest(a.tags) t(tag) WHERE a.status='published' AND a.author_id=@user
+ GROUP BY t.tag ORDER BY `+order, args)
 	if err != nil {
 		return err
 	}
@@ -145,7 +160,7 @@ func (s *server) endorse(w http.ResponseWriter, r *http.Request, u db.User) erro
 	stmt := "DELETE FROM endorsements WHERE endorser=$1 AND recipient=$2 AND tag=$3"
 	if in.Active {
 		stmt = `INSERT INTO endorsements SELECT $1,$2::bigint,$3::text WHERE EXISTS(
- SELECT FROM articles WHERE status='published' AND author_id=$2 AND tags @> ARRAY[$3]) ON CONFLICT DO NOTHING`
+ SELECT FROM ` + s.articleSource() + ` a WHERE status='published' AND author_id=$2 AND tags @> ARRAY[$3]) ON CONFLICT DO NOTHING`
 	}
 	_, err := s.pool.Exec(r.Context(), stmt, u.ID, in.Author, in.Tag)
 	return ok(w, err)
@@ -159,7 +174,7 @@ func (s *server) react(w http.ResponseWriter, r *http.Request, u db.User) error 
 	vote := strings.HasSuffix(r.URL.Path, "/vote")
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var author int64
-		if e := tx.QueryRow(ctx, "SELECT author_id FROM articles WHERE status='published' AND id=$1 FOR SHARE", id(r)).Scan(&author); e != nil {
+		if e := tx.QueryRow(ctx, "SELECT author_id FROM "+s.articleSource()+" a WHERE status='published' AND id=$1 FOR SHARE", id(r)).Scan(&author); e != nil {
 			return e
 		}
 		table := "bookmarks"
@@ -191,7 +206,7 @@ func (s *server) comment(w http.ResponseWriter, r *http.Request, u db.User) erro
 	if decode(r, &in) != nil || strings.TrimSpace(in.Body) == "" || utf8.RuneCountInString(in.Body) > 4000 {
 		return bad
 	}
-	result, err := s.pool.Exec(r.Context(), `INSERT INTO comments(article_id,author_id,body) SELECT id,$2,$3 FROM articles WHERE id=$1 AND status='published'`, id(r), u.ID, strings.TrimSpace(in.Body))
+	result, err := s.pool.Exec(r.Context(), `INSERT INTO comments(article_id,author_id,body) SELECT id,$2,$3 FROM `+s.articleSource()+` a WHERE id=$1 AND status='published'`, id(r), u.ID, strings.TrimSpace(in.Body))
 	if err == nil && result.RowsAffected() == 0 {
 		return missing
 	}
@@ -213,19 +228,22 @@ func (s *server) moderate(w http.ResponseWriter, r *http.Request, u db.User, act
 	return ok(w, err)
 }
 func (s *server) removeComment(w http.ResponseWriter, r *http.Request, u db.User) error {
-	return s.moderate(w, r, u, "hide_comment", `UPDATE comments SET hidden=true WHERE id=$1 AND NOT hidden AND (author_id=$2 OR $3)`, id(r), u.ID, u.Role == "admin")
+	return s.moderate(w, r, u, "hide_comment", `UPDATE comments SET hidden=true
+ WHERE id=$1 AND NOT hidden AND (author_id=$2 OR $3)
+ AND EXISTS (SELECT FROM `+s.articleSource()+` a WHERE a.id=comments.article_id)`, id(r), u.ID, u.Role == "admin")
 }
 func (s *server) archive(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if u.Role != "admin" {
 		return forbidden
 	}
-	return s.moderate(w, r, u, "archive_article", `UPDATE articles SET status='archived',updated_at=now() WHERE id=$1 AND status='published'`, id(r))
+	return s.moderate(w, r, u, "archive_article", `UPDATE articles SET status='archived',updated_at=now()
+ WHERE id=$1 AND status='published' AND ($2 OR git_source IS NULL)`, id(r), s.git != nil)
 }
 func (s *server) audit(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if u.Role != "admin" {
 		return forbidden
 	}
-	data, err := s.list(r, `SELECT m.*,u.name FROM moderation_actions m JOIN users u ON u.id=m.actor ORDER BY m.id DESC LIMIT 100`)
+	data, err := s.list(r, `SELECT m.*,u.name FROM moderation_actions m JOIN users u ON u.id=m.actor WHERE ($1 OR m.action <> 'hide_comment') ORDER BY m.id DESC LIMIT 100`, s.Comments)
 	if err != nil {
 		return err
 	}

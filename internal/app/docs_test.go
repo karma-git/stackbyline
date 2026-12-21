@@ -2,15 +2,73 @@ package app
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/karma-git/stackbyline/web"
+	"go.yaml.in/yaml/v3"
 )
+
+func TestOpenAPIFeatures(t *testing.T) {
+	pool := testPool(t)
+	cfg := Config{Demo: true, Media: t.TempDir(), Speech: &fakeSpeech{}}
+	for _, all := range []bool{false, true} {
+		if all {
+			cfg.Reader, cfg.Social, cfg.Comments, cfg.Endorsements = true, true, true, true
+			cfg.Translator = &fakeTranslator{}
+		}
+		h, err := New(t.Context(), cfg, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := (client{h: h}).call(t, "GET", "/openapi.yaml", nil, 200)
+		var doc struct {
+			Components struct {
+				Schemas map[string]struct{ Enum []string }
+			}
+			Paths map[string]struct {
+				Get struct {
+					Security   []map[string]any
+					Parameters []struct {
+						Name   string
+						Schema struct{ Enum []string }
+					}
+				}
+			}
+		}
+		if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if languages := doc.Components.Schemas["ArticleLanguage"].Enum; !slices.Contains(languages, "ru") || slices.Contains(languages, "en") != all {
+			t.Fatalf("wrong language list %v", languages)
+		}
+		var views []string
+		for _, p := range doc.Paths["/api/articles"].Get.Parameters {
+			if p.Name == "view" {
+				views = p.Schema.Enum
+			}
+		}
+		if !slices.Equal(views, cfg.articleViews()) {
+			t.Fatalf("wrong views %v", views)
+		}
+		security := doc.Paths["/audio/{asset}"].Get.Security
+		if len(security) == 0 || security[0]["session"] == nil || (len(security) > 1) != all || (all && security[1]["token"] == nil) {
+			t.Fatalf("wrong audio permissions %v", security)
+		}
+	}
+}
 
 func TestAPIDocs(t *testing.T) {
 	source, err := os.ReadFile("../../docs/openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
+	}
+	embedded, err := fs.ReadFile(web.Files(), "docs/openapi.yaml")
+	if err != nil || !bytes.Equal(embedded, source) {
+		t.Fatal("rebuild the web bundle to update OpenAPI")
 	}
 	for _, mode := range []string{"public", "demo", "private"} {
 		t.Run(mode, func(t *testing.T) {
@@ -38,8 +96,16 @@ func TestAPIDocs(t *testing.T) {
 				if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), mime) || w.Body.Len() == 0 {
 					t.Fatalf("%s: %d %q", path, w.Code, w.Header().Get("Content-Type"))
 				}
-				if path == "/openapi.yaml" && !bytes.Equal(source, w.Body.Bytes()) {
-					t.Fatal("rebuild the web bundle to update OpenAPI")
+				if path == "/openapi.yaml" {
+					var spec struct{ Paths map[string]any }
+					if err := yaml.Unmarshal(w.Body.Bytes(), &spec); err != nil {
+						t.Fatal(err)
+					}
+					for route, want := range map[string]bool{"/api/me": true, "/api/articles": true, "/api/demo": cfg.Demo, "/api/reader": false, "/api/git/imports": false, "/api/follow": false, "/api/articles/{articleId}/comments": false, "/privacy": false, "/api/translations": false, "/audio/{asset}": false} {
+						if _, ok := spec.Paths[route]; ok != want {
+							t.Errorf("documentation %s present=%t, want %t", route, ok, want)
+						}
+					}
 				}
 				if path == "/docs" && (!strings.Contains(w.Body.String(), "Team &amp; Co") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "connect-src 'self'")) {
 					t.Fatal("wrong brand or CSP")

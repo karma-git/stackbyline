@@ -184,7 +184,7 @@ func (s *server) media(w http.ResponseWriter, r *http.Request, u db.User) error 
 	var mime string
 	var remote, published, owner bool
 	err := s.pool.QueryRow(r.Context(), `SELECT mime,in_r2,owner_id=$2,
- EXISTS (SELECT FROM article_assets aa JOIN articles a ON a.id=aa.article_id
+ EXISTS (SELECT FROM article_assets aa JOIN `+s.articleSource()+` a ON a.id=aa.article_id
  WHERE aa.asset_id=$1 AND a.status='published') FROM assets WHERE id=$1`, key, u.ID).Scan(&mime, &remote, &owner, &published)
 	if err != nil {
 		return err

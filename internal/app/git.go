@@ -7,7 +7,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -26,11 +25,7 @@ type gitPublishing struct {
 	connections map[string]*gitConnection
 }
 
-func (c *Config) loadGit() error {
-	raw := os.Getenv("GIT_CONNECTIONS")
-	if raw == "" {
-		return nil
-	}
+func (c *Config) loadGit(raw string) error {
 	var entries []gitpublish.Config
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -55,7 +50,7 @@ func (c *Config) loadGit() error {
 		g.connections[cfg.ID] = &gitConnection{cfg, provider}
 	}
 	if len(g.connections) == 0 {
-		return nil
+		return errors.New("ENABLE_GIT requires an active connection in GIT_CONNECTIONS")
 	}
 	if c.Demo {
 		return errors.New("Git publishing is disabled in passwordless demo mode")
