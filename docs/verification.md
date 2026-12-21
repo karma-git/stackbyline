@@ -23,6 +23,34 @@ npm test
 
 Можно задать CHROMIUM с путём до системного браузера и TEST_ORIGIN для другого адреса. Владелец запускает [интеграционный workflow](../.github/workflows/ci.yml) вручную на main.
 
+### Оформление из файла
+
+Проверки палитр, контраста, файлов шрифтов и очистки SVG работают без базы данных. Запускайте их из корня репозитория.
+
+```sh
+go test ./internal/app -run 'TestTheme|Test(Invalid)?BrandSVG'
+bin/server --demo --base-url=http://localhost:3000 --brand-theme=theme.example.yaml --check-config
+```
+
+Для браузерной проверки используйте отдельную демобазу, собранный сервер и установленные зависимости `web`. Сценарий берёт палитры из примера и добавляет локальный шрифт Inter из зависимостей проекта. Он проверяет загрузку шрифта и логотипа, цвета ссылок и кнопок, переключение режимов, контраст ленты и отсутствие внешних запросов на двух размерах экрана.
+
+```sh
+(
+  set -eu
+  dir=$(mktemp -d)
+  node web/fixtures/brand-theme.mjs "$dir"
+  export TEST_ORIGIN=http://127.0.0.1:35495 TEST_BRAND_THEME=1
+  DATABASE_URL="$TEST_DATABASE_URL" bin/server --demo --enable-social \
+    --base-url="$TEST_ORIGIN" --listen=127.0.0.1:35495 --media-dir="$dir/media" \
+    --brand-theme="$dir/theme.yaml" --brand-logo="$dir/logo.svg" \
+    --brand-favicon="$dir/logo.svg" &
+  server=$!
+  trap 'kill "$server"' EXIT
+  curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$TEST_ORIGIN/readyz"
+  npm --prefix web test -- brand-theme.spec.ts
+)
+```
+
 ## Проверка конфигурации
 
 Соберите бинарники и задайте `TEST_DATABASE_URL`, как выше. `TestMinimalInstance` загружает [пример YAML](../stackbyline.example.yaml), подменяет OIDC локальным HTTPS-сервером и проверяет запуск без NATS, CSP, REST, MCP, Swagger и 404 для выключенных функций. Остальные проверки используют ту же БД до и после смены флагов.

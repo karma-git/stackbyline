@@ -60,6 +60,10 @@ spec:
             - name: STACKBYLINE_CONFIG
               value: /etc/stackbyline/stackbyline.yaml
             {{- end }}
+            {{- if .Values.themeConfigMap }}
+            - name: BRAND_THEME
+              value: /etc/stackbyline-brand/theme.yaml
+            {{- end }}
             {{- range $name, $value := .Values.features }}
             {{- if not (kindIs "invalid" $value) }}
             {{- if not (kindIs "bool" $value) }}
@@ -73,6 +77,11 @@ spec:
             {{- if .Values.configMap }}
             - name: config
               mountPath: /etc/stackbyline
+              readOnly: true
+            {{- end }}
+            {{- if .Values.themeConfigMap }}
+            - name: branding
+              mountPath: /etc/stackbyline-brand
               readOnly: true
             {{- end }}
             - name: media
@@ -98,6 +107,11 @@ spec:
         - name: config
           configMap:
             name: {{ .Values.configMap | quote }}
+        {{- end }}
+        {{- if .Values.themeConfigMap }}
+        - name: branding
+          configMap:
+            name: {{ .Values.themeConfigMap | quote }}
         {{- end }}
         - name: media
           persistentVolumeClaim:

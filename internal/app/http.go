@@ -117,6 +117,9 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error) {
+	if err := c.Brand.prepareTheme(); err != nil {
+		return nil, err
+	}
 	s := &server{downloads: make(chan struct{}, 3), uploads: make(chan struct{}, 1), Config: c, pool: pool, q: db.New(pool), logins: []loginOption{}}
 	if err := c.validateProviders(); err != nil {
 		return nil, err

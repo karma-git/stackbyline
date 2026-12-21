@@ -9,14 +9,12 @@ body {
   max-width: 808px;
   margin: auto;
   padding: 0 clamp(14px, 4vw, 24px);
-  font:
-    17px/1.7 system-ui,
-    sans-serif;
+  font: 17px/1.7 var(--brand-font, system-ui, sans-serif);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: none;
 }
 a:hover {
@@ -27,8 +25,10 @@ h2 {
   line-height: 1.2;
   letter-spacing: -0.035em;
 }
-h2 a {
-  color: inherit;
+h2 a,
+footer a,
+.actions a {
+  color: var(--brand-link, inherit);
 }
 small,
 footer {
@@ -85,7 +85,6 @@ nav {
   border-radius: 10px;
   min-height: 40px;
   padding: 0 12px;
-  color: inherit;
 }
 .actions .signup {
   background: var(--accent);
@@ -103,6 +102,7 @@ nav a:hover,
   position: relative;
 }
 .theme button {
+  color: inherit;
   border: 0;
   cursor: pointer;
   background: none;
@@ -118,7 +118,7 @@ nav a:hover,
 .theme button:is(:hover, [aria-expanded="true"]),
 .actions a:not(.signup):hover {
   background: var(--surface);
-  color: var(--accent);
+  color: var(--link);
 }
 .theme [role="menu"] {
   position: absolute;
@@ -138,7 +138,7 @@ nav a:hover,
 }
 .theme [role="menuitemradio"]:is(:focus, :hover, [aria-checked="true"]) {
   background: var(--pale);
-  color: var(--accent);
+  color: var(--link);
 }
 .theme [aria-checked="true"]::after {
   content: "✓" / "";
@@ -162,7 +162,6 @@ footer {
   gap: 22px;
 }
 footer a {
-  color: inherit;
   display: inline-flex;
   gap: 6px;
   align-items: center;

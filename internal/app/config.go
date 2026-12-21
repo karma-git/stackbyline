@@ -42,7 +42,7 @@ func resolveConfig(get func(string) string) (Config, error) {
 		Gravatar: get("ENABLE_GRAVATAR") == "true", Social: get("ENABLE_SOCIAL") == "true",
 		Endorsements: get("ENABLE_ENDORSEMENTS") == "true", Comments: get("ENABLE_COMMENTS") == "true",
 		Reader: get("ENABLE_READER") == "true", PublicAudience: get("INSTANCE_AUDIENCE") == "public",
-		Brand: BrandConfig{Name: get("BRAND_NAME"), Logo: get("BRAND_LOGO"), Favicon: get("BRAND_FAVICON"), Accent: get("BRAND_ACCENT")},
+		Brand: BrandConfig{Name: get("BRAND_NAME"), Logo: get("BRAND_LOGO"), Favicon: get("BRAND_FAVICON"), Accent: get("BRAND_ACCENT"), Theme: get("BRAND_THEME")},
 		MCP:   get("ENABLE_MCP") == "true", Addr: get("LISTEN"), Origin: strings.TrimSuffix(get("BASE_URL"), "/"),
 		PrivacyFile: get("PRIVACY_POLICY_FILE"),
 		Media:       get("MEDIA_DIR"), Public: get("PUBLIC_READ") == "true", Demo: get("DEMO") == "true",
@@ -157,6 +157,9 @@ func resolveConfig(get func(string) string) (Config, error) {
 		if err = c.loadGit(get("GIT_CONNECTIONS")); err != nil {
 			return c, err
 		}
+	}
+	if err := c.Brand.prepareTheme(); err != nil {
+		return c, err
 	}
 	return c, nil
 }

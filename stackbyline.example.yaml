@@ -8,6 +8,11 @@ oidc_issuer: https://id.example.org/realms/engineering
 oidc_client_id: stackbyline
 oidc_group: engineering
 enable_mcp: true
+# Optional two-palette theme. See theme.example.yaml for all tokens.
+# brand_theme: ./theme.example.yaml
+# brand_logo: ./branding/logo.svg
+# brand_favicon: ./branding/icon.svg
+# brand_accent: "#164ca0"  # shorthand when brand_theme is unset
 # All other optional features are off. Uncomment to enable one at a time.
 # enable_social: true
 # enable_comments: true

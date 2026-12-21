@@ -7,6 +7,7 @@
   --line: #dce1e8;
   --accent: #bd3711;
   --on-accent: #ffffff;
+  --link: var(--accent);
   --orange: #f45226;
   --focus: #2164c4;
   --pale: color-mix(in srgb, var(--accent) 8%, var(--surface));
@@ -27,6 +28,10 @@
   --on-accent: #10151e;
   --focus: #83baff;
   --code-bg: #0c111a;
+}
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 :focus-visible {
   outline: 3px solid var(--focus);

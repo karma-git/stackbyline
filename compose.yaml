@@ -87,6 +87,7 @@ services:
       NATS_URL: ${NATS_URL:-nats://nats:4222}
       RELAY_PROCESS:
       BRAND_NAME:
+      BRAND_THEME:
       BRAND_ACCENT:
       BRAND_LOGO:
       BRAND_FAVICON:

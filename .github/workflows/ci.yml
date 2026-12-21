@@ -92,3 +92,18 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$TEST_ORIGIN/readyz"
           npm --prefix web test -- minimal.spec.ts docs.spec.ts mcp.spec.ts
+      - name: Local branding
+        env:
+          TEST_BRAND_THEME: "1"
+          TEST_ORIGIN: http://127.0.0.1:35495
+        run: |
+          node web/fixtures/brand-theme.mjs "$RUNNER_TEMP/branding"
+          DATABASE_URL="$TEST_DATABASE_URL" bin/server --demo --enable-social \
+            --base-url="$TEST_ORIGIN" --listen=127.0.0.1:35495 \
+            --brand-theme="$RUNNER_TEMP/branding/theme.yaml" \
+            --brand-logo="$RUNNER_TEMP/branding/logo.svg" \
+            --brand-favicon="$RUNNER_TEMP/branding/logo.svg" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$TEST_ORIGIN/readyz"
+          npm --prefix web test -- brand-theme.spec.ts
