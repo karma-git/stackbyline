@@ -9,6 +9,7 @@
 !.env.example
 /stackbyline.yaml
 /stackbyline.yml
+/theme.yaml
 /backups/
 *.log
 *.tgz

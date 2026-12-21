@@ -3,7 +3,7 @@
 @import "@fontsource-variable/jetbrains-mono";
 :root {
   --mono: "JetBrains Mono Variable", monospace;
-  font-family: "Inter Variable", sans-serif;
+  font-family: var(--brand-font, "Inter Variable", sans-serif);
   color: var(--ink);
   background: var(--bg);
   font-size: 15px;
@@ -35,10 +35,13 @@ summary {
 button:disabled {
   cursor: default;
 }
+a {
+  color: var(--brand-link, inherit);
+}
 button:not(:disabled):hover,
 a:hover,
 .accent {
-  color: var(--accent);
+  color: var(--link);
 }
 ::placeholder {
   color: var(--muted);
@@ -164,7 +167,7 @@ header .brand span {
 }
 .theme-picker:is(:hover, [data-state="open"]) {
   background: var(--bg);
-  color: var(--accent);
+  color: var(--link);
 }
 header .theme-picker span {
   display: none;
@@ -222,7 +225,7 @@ header .theme-picker span {
 }
 .active-btn {
   background: var(--pale);
-  color: var(--accent);
+  color: var(--link);
   border-color: color-mix(in srgb, var(--accent) 32%, var(--surface));
 }
 .btn.small {
@@ -287,7 +290,7 @@ header .theme-picker span {
 }
 .popup [data-highlighted] {
   background: var(--pale);
-  color: var(--accent);
+  color: var(--link);
   outline: none;
 }
 .popup [data-highlighted]:focus-visible {
@@ -322,18 +325,18 @@ nav a,
   font-weight: 530;
   letter-spacing: -0.015em;
   border-radius: 10px;
-  color: color-mix(in srgb, var(--ink) 35%, var(--muted));
+  color: var(--brand-link, color-mix(in srgb, var(--ink) 35%, var(--muted)));
   margin-bottom: 4px;
   overflow-wrap: anywhere;
 }
 nav a.active {
   background: var(--pale);
-  color: var(--accent);
+  color: var(--link);
   font-weight: 650;
 }
 nav a:hover {
   background: var(--surface);
-  color: var(--ink);
+  color: var(--brand-link, var(--ink));
 }
 nav a svg {
   width: 20px;
@@ -360,7 +363,7 @@ nav h3 {
 }
 nav .browse {
   font-size: 14px;
-  color: var(--muted);
+  color: var(--brand-link, var(--muted));
 }
 .private {
   display: flex;
@@ -397,7 +400,7 @@ nav .browse {
   gap: 7px;
 }
 .tabs .selected {
-  color: var(--accent);
+  color: var(--link);
   font-weight: 650;
 }
 .tabs .selected:after {
@@ -442,12 +445,12 @@ nav .browse {
   gap: 9px;
 }
 .by a {
-  color: var(--ink);
+  color: var(--brand-link, var(--ink));
   font-weight: 620;
   font-size: 14px;
 }
 .by a:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 .feed-card h2 {
   margin: 13px 0 8px;
@@ -486,12 +489,12 @@ nav .browse {
   letter-spacing: 0;
   border-radius: 6px;
   background: var(--bg);
-  color: var(--muted);
+  color: var(--brand-link, var(--muted));
   padding: 1px 9px;
   overflow-wrap: anywhere;
 }
 .tags a:hover {
-  color: var(--accent);
+  color: var(--link);
   background: var(--pale);
 }
 .reactions {
@@ -512,7 +515,7 @@ nav .browse {
   min-height: 26px;
 }
 .reactions .liked {
-  color: var(--accent);
+  color: var(--link);
 }
 .reactions > span:not(:first-child) {
   border-left: 1px solid var(--line);
@@ -536,7 +539,7 @@ nav .browse {
   margin-bottom: 14px;
 }
 .right h2 svg {
-  color: var(--orange);
+  color: var(--brand-link, var(--orange));
   width: 20px;
   height: 20px;
 }
@@ -583,7 +586,7 @@ nav .browse {
   color: var(--muted);
 }
 .all {
-  color: var(--accent);
+  color: var(--link);
   font-size: 13.5px;
   font-weight: 580;
   gap: 7px;
@@ -636,7 +639,7 @@ nav .browse {
   flex-wrap: wrap;
 }
 .skill a {
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
   min-width: 25%;
   overflow-wrap: anywhere;
@@ -671,7 +674,7 @@ nav .browse {
 }
 .languages a[aria-current] {
   background: var(--pale);
-  color: var(--accent);
+  color: var(--link);
 }
 .speech {
   display: grid;
@@ -686,7 +689,7 @@ nav .browse {
   overflow-wrap: anywhere;
 }
 .speech b svg {
-  color: var(--accent);
+  color: var(--link);
 }
 .speech select {
   border: 1px solid var(--line);
@@ -723,7 +726,7 @@ nav .browse {
 .reader details a {
   display: block;
   margin: 7px;
-  color: var(--accent);
+  color: var(--link);
 }
 .prose {
   font-size: 16px;
@@ -760,7 +763,7 @@ nav .browse {
   margin-bottom: 1.1em;
 }
 .prose a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: underline;
 }
 .prose ul,
@@ -933,7 +936,7 @@ textarea.field {
   border-radius: 7px;
 }
 .tools button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--link);
   background: var(--pale);
 }
 .panes {

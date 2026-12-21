@@ -25,6 +25,8 @@ The server reads each setting at startup. Explicit CLI flags override environmen
 
 Start with the [private OIDC and MCP example](../stackbyline.example.yaml). Supply `DATABASE_URL` and `OIDC_CLIENT_SECRET` separately. This profile needs no NATS or external browser assets. The [operator guide](operations.md#конфигурация-инстанса) lists outgoing requests, Compose and Helm settings.
 
+To customize both light and dark modes, copy [theme.example.yaml](../theme.example.yaml) and point `--brand-theme`, `BRAND_THEME` or `brand_theme` at the file. The server checks the text, link and button contrast pairs at startup and with `--check-config`. The [branding guide](operations.md#оформление-инстанса) covers local WOFF2 fonts, SVG logos and favicons, and Helm's `themeConfigMap`.
+
 **Upgrading an existing instance** — Explicitly enable the features you use before restarting the server and workers. Social filters and voting (`ENABLE_SOCIAL`), discussions (`ENABLE_COMMENTS`), endorsements (`ENABLE_ENDORSEMENTS`), Gravatar (`ENABLE_GRAVATAR`), mobile access (`ENABLE_READER`) and Git publishing (`ENABLE_GIT`) now default to off. Switching them off preserves stored data.
 
 ### Sign-in settings

@@ -71,6 +71,7 @@ var settings = map[string]string{
 	"NATS_URL":                 "NATS JetStream URL for editorial jobs",
 	"RELAY_PROCESS":            "all, web or worker",
 	"BRAND_NAME":               "instance display name",
+	"BRAND_THEME":              "local YAML file with light and dark palettes and optional fonts",
 	"BRAND_ACCENT":             "accent color (#rrggbb)",
 	"BRAND_LOGO":               "local logo file",
 	"BRAND_FAVICON":            "local favicon file",
@@ -164,24 +165,29 @@ func ParseStartup(args []string, lookup func(string) (string, bool), output io.W
 	return opt, nil
 }
 
-func readSettings(path string, values map[string]string) error {
+func readConfigMapping(path string) (*yaml.Node, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("open config: %w", err)
+		return nil, fmt.Errorf("open config: %w", err)
 	}
 	defer file.Close()
 	const maxConfig = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(file, maxConfig+1))
 	if err != nil || len(raw) > maxConfig {
-		return errors.New("cannot read config or file exceeds 1 MiB")
+		return nil, errors.New("cannot read config or file exceeds 1 MiB")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	var doc yaml.Node
 	if dec.Decode(&doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || dec.Decode(new(yaml.Node)) != io.EOF {
-		return errors.New("config must be one YAML mapping")
+		return nil, errors.New("config must be one YAML mapping")
 	}
 	root := doc.Content[0]
-	if err := checkConfigNode(root); err != nil {
+	return root, checkConfigNode(root)
+}
+
+func readSettings(path string, values map[string]string) error {
+	root, err := readConfigMapping(path)
+	if err != nil {
 		return err
 	}
 	for i := 0; i < len(root.Content); i += 2 {

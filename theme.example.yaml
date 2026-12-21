@@ -1,0 +1,24 @@
+# bin/server --demo --base-url=http://localhost:3000 --brand-theme=./theme.example.yaml --check-config
+light:
+  bg: "#f8f9f9"
+  surface: "#ffffff"
+  ink: "#141d22"
+  muted: "#141d22a3"
+  line: "#141d221f"
+  accent: "#ffde02"
+  on-accent: "#000000"
+  link: "#1172cc"
+  focus: "#1172cc"
+dark:
+  bg: "#070a0c"
+  surface: "#141d22"
+  ink: "#edf0f2"
+  muted: "#edf0f299"
+  line: "#ffffff1f"
+  accent: "#ffde02"
+  on-accent: "#000000"
+  link: "#ffde02"
+  focus: "#ffe535"
+font:
+  family: "Inter, system-ui, sans-serif"
+  files: [] # e.g. [Inter-Variable.woff2] next to this file

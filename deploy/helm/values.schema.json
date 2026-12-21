@@ -3,6 +3,7 @@
   "type": "object",
   "properties": {
     "configMap": { "type": "string" },
+    "themeConfigMap": { "type": "string" },
     "args": {
       "type": "array",
       "items": { "type": "string", "not": { "pattern": "^--?demo(=true)?$" } }

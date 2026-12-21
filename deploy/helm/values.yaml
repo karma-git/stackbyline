@@ -11,6 +11,8 @@ resources:
 # Optional existing ConfigMap with a stackbyline.yaml key. Keep secrets in
 # existingSecret. Environment values take precedence over this file.
 configMap: ""
+# Optional existing ConfigMap with theme.yaml and local branding assets.
+themeConfigMap: ""
 # Server CLI flags have highest priority. Never put secrets in arguments.
 args: []
 
