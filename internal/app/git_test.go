@@ -218,10 +218,10 @@ func TestBackfillGitHTML(t *testing.T) {
 	sha, next := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	const doc = "---\ntitle: Legacy\n---\n**original**"
 	g := &fakeGit{files: map[string]string{sha + file: doc, next + file: strings.Replace(doc, "original", "updated", 1)}}
-	c := &gitConnection{gitpublish.Config{ID: "blog", Project: 42, Provider: "gitlab", Directory: "articles", Author: uid}, g}
+	c := &gitConnection{gitpublish.Config{ID: "blog", Project: 42, Provider: "gitlab", Directory: "articles", Author: gitpublish.Author(uid)}, g}
 	cfg := Config{Public: true, DefaultRole: "member", Origin: "https://site.test", Media: t.TempDir(), git: &gitPublishing{connections: map[string]*gitConnection{"blog": c}}}
 	s := &server{Config: cfg, pool: pool}
-	if err := s.importFile(ctx, c, 1, sha, &importResult{Path: file}); err != nil {
+	if err := s.importFile(ctx, c, importActor{id: uid}, 1, sha, &importResult{Path: file}); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate data written with 011, before HTML was persisted.
@@ -264,7 +264,7 @@ func TestBackfillGitHTML(t *testing.T) {
 		if pool.Stat().AcquiredConns() != 0 {
 			t.Fatal("holding a DB connection during a Git read")
 		}
-		if err := s.importFile(ctx, c, 2, next, &importResult{Path: file}); err != nil {
+		if err := s.importFile(ctx, c, importActor{id: uid}, 2, next, &importResult{Path: file}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -320,11 +320,11 @@ func TestConcurrentGitDeliveries(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	file := "articles/concurrent.md"
 	g := &fakeGit{merge: gitpublish.Merge{SHA: sha, Files: []gitpublish.File{{Path: file}}}, files: map[string]string{sha + file: "---\ntitle: Проверка\n---\nРусский текст"}}
-	c := &gitConnection{gitpublish.Config{ID: "test", Provider: "gitlab", Project: 42, Directory: "articles", Author: uid}, g}
+	c := &gitConnection{gitpublish.Config{ID: "test", Provider: "gitlab", Project: 42, Directory: "articles", Author: gitpublish.Author(uid)}, g}
 	s := &server{pool: pool}
 	results := make(chan error, 8)
 	for range cap(results) {
-		go func() { results <- s.importFile(ctx, c, 9, sha, &importResult{Path: file}) }()
+		go func() { results <- s.importFile(ctx, c, importActor{id: uid}, 9, sha, &importResult{Path: file}) }()
 	}
 	for range cap(results) {
 		if err := <-results; err != nil {

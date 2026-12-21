@@ -3,16 +3,18 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/karma-git/stackbyline/internal/gitpublish"
 	"github.com/karma-git/stackbyline/internal/store/db"
 )
 
 const saveImportResult = `INSERT INTO git_import_results
  (source,path,sha,request_number,author_id,status,code,line,col,receipt)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+ VALUES($1,$2,$3,$4,NULLIF($5,0::bigint),$6,$7,$8,$9,$10)
  ON CONFLICT(source,path,sha) DO UPDATE SET
  request_number=excluded.request_number, author_id=excluded.author_id,
  status=excluded.status, code=excluded.code, line=excluded.line, col=excluded.col,
@@ -22,11 +24,11 @@ const saveImportResult = `INSERT INTO git_import_results
 // Successful imports write inside the article transaction. Capture the
 // remaining outcomes even when that transaction rolled back or the provider
 // used the entire network deadline. A late failure cannot erase a success.
-func (s *server) recordFailures(ctx context.Context, c *gitConnection, n int64, sha string, results []importResult) error {
+func (s *server) recordFailures(ctx context.Context, c *gitConnection, author, n int64, sha string, results []importResult) error {
 	batch := &pgx.Batch{}
 	for _, r := range results {
 		if r.Version == 0 {
-			batch.Queue(saveImportResult, c.Source(), r.Path, sha, n, c.Author, r.Status, r.Code, r.Line, r.Column, nil)
+			batch.Queue(saveImportResult, c.Source(), r.Path, sha, n, author, r.Status, r.Code, r.Line, r.Column, nil)
 		}
 	}
 	if batch.Len() == 0 {
@@ -56,6 +58,17 @@ func (r *importResult) guidance() {
 	case forbidden.message:
 		r.Retryable = true
 		r.Hint = "Ask an administrator to check the assigned author's publishing role and retry."
+	case missingMRAuthor.message:
+		r.Retryable = true
+		r.Hint = "Check that the GitLab API returns the merge request author, then retry."
+	case unknownMRAuthor.message:
+		r.Retryable = true
+		r.Hint = "Ask the MR author to sign in through the configured identity issuer, then retry the merge."
+	case deniedMRAuthor.message:
+		r.Retryable = true
+		r.Hint = "Check the MR author's publishing role in Stackbyline before retrying."
+	case foreignArticle.message:
+		r.Hint = "Ask the article author or an administrator to submit a new merge request."
 	case gitUnavailable.message:
 		r.Retryable = true
 		r.Hint = "Check repository access and confirm the path is a regular Markdown file within the size limit before retrying."
@@ -63,24 +76,42 @@ func (r *importResult) guidance() {
 		r.Retryable = true
 		r.Hint = "Check access to the repository and ask an administrator to retry this merge."
 	case "Upload attachments to your own account before embedding them":
-		r.Hint = "Use the assigned author's /media/ link in Git and merge the change."
+		r.Hint = "Use the article author's /media/ link in Git and merge the change."
 	default:
 		r.Hint = "Correct the Markdown in Git and merge a new change."
 	}
 }
 
 // A changed assignment cannot grant access to the previous author's attempts.
-func (s *server) importConnections(u db.User) []*gitConnection {
+func (s *server) importConnections(ctx context.Context, u db.User) ([]*gitConnection, error) {
 	if s.git == nil || (u.Role != "admin" && u.Role != "author") {
-		return nil
+		return nil, nil
 	}
 	var allowed []*gitConnection
+	var issuers []string
 	for _, c := range s.git.connections {
-		if !c.Disabled && (u.Role == "admin" || c.Author == u.ID) {
+		if c.Disabled {
+			continue
+		}
+		if u.Role == "admin" || int64(c.Author) == u.ID {
+			allowed = append(allowed, c)
+			continue
+		}
+		if c.Author != gitpublish.MergeRequestAuthor {
+			continue
+		}
+		if issuers == nil {
+			err := s.pool.QueryRow(ctx, `SELECT ARRAY(SELECT issuer FROM identities
+ WHERE user_id=$1 AND subject ~ '^[1-9][0-9]*$')`, u.ID).Scan(&issuers)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if slices.Contains(issuers, c.IdentityIssuer) {
 			allowed = append(allowed, c)
 		}
 	}
-	return allowed
+	return allowed, nil
 }
 
 type gitHistoryItem struct {
@@ -93,7 +124,10 @@ type gitHistoryItem struct {
 }
 
 func (s *server) gitHistory(w http.ResponseWriter, r *http.Request, u db.User) error {
-	allowed := s.importConnections(u)
+	allowed, err := s.importConnections(r.Context(), u)
+	if err != nil {
+		return err
+	}
 	if len(allowed) == 0 {
 		return forbidden
 	}
@@ -106,11 +140,20 @@ func (s *server) gitHistory(w http.ResponseWriter, r *http.Request, u db.User) e
 		}
 	}
 	var sources, dirs []string
-	var authors []int64
+	var authors []*int64
 	bySource := map[string]*gitConnection{}
 	for _, c := range allowed {
 		sources = append(sources, c.Source())
-		authors = append(authors, c.Author)
+		// Only administrators can see attempts without a mapped local ID.
+		author := int64(c.Author)
+		if c.Author == gitpublish.MergeRequestAuthor && u.Role == "admin" {
+			authors = append(authors, nil)
+		} else {
+			if c.Author == gitpublish.MergeRequestAuthor {
+				author = u.ID
+			}
+			authors = append(authors, &author)
+		}
 		dirs = append(dirs, c.Directory+"/")
 		bySource[c.Source()] = c
 	}
@@ -119,7 +162,7 @@ func (s *server) gitHistory(w http.ResponseWriter, r *http.Request, u db.User) e
  r.status,r.code,r.line,r.col,r.updated_at,coalesce(a.slug,''),coalesce(i.version,0)
  FROM git_import_results r
  JOIN unnest($1::text[],$2::bigint[],$3::text[]) AS cfg(source,author_id,dir)
- ON r.source=cfg.source AND r.author_id=cfg.author_id AND starts_with(r.path,cfg.dir)
+ ON r.source=cfg.source AND (cfg.author_id IS NULL OR r.author_id=cfg.author_id) AND starts_with(r.path,cfg.dir)
  LEFT JOIN git_imports i ON i.seq=r.receipt
  LEFT JOIN articles a ON a.id=i.article_id
  WHERE ($4::bigint=0 OR r.seq<$4)

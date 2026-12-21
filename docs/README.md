@@ -51,6 +51,8 @@ Google, GitHub and Telegram direct login require public mode without group restr
 
 Set `ENABLE_GIT=true` and [connect a repository](git-publishing.md) to publish Markdown after a PR or MR merges. Existing editor and CLI articles stay in SQL. Git originals are pinned to a commit. Stackbyline saves the sanitized HTML in PostgreSQL at publication, so reading an article works even when the provider is offline.
 
+For [self-managed GitLab](git-publishing.md#gitlab-self-managed), set the connection's HTTPS `base_url`. A shared repository can use `"author": "merge_request"` with an explicit `identity_issuer` when the sign-in provider's subject matches the GitLab user ID. Numeric author assignments continue to work.
+
 Run `community check --git articles/` from the root of your content repository. The command checks article URLs, links and the sanitized preview offline. After merging, open **Account → Git imports** for each file's outcome. See [opt-in v1 validation and CI](git-publishing.md#строгая-проверка-v1).
 
 ## Explore the REST API

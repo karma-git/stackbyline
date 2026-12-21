@@ -4,9 +4,13 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"path"
 	"strconv"
+	"strings"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
@@ -16,8 +20,65 @@ type lab struct {
 	client *gitlab.Client
 }
 
+// Only an omitted base_url may fall back to GitLab.com. A blank or null
+// setting must not accidentally send a self-managed token to another host.
+type GitLabURL string
+
+var ErrGitLabURL = errors.New("base_url must be a GitLab HTTPS URL without credentials, query or fragment")
+
+func (base *GitLabURL) UnmarshalJSON(raw []byte) error {
+	var value string
+	if json.Unmarshal(raw, &value) != nil || !validHTTPSURL(value) {
+		return ErrGitLabURL
+	}
+	*base = GitLabURL(value)
+	return nil
+}
+
+// The SDK accepts HTTP and can continue after a URL validation warning.
+// Validate the installation URL before a client can receive a project token.
+func validHTTPSURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		strings.ContainsAny(raw, "?#\\") || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	// url.Parse also accepts malformed literals and hosts with two ports.
+	if strings.ContainsAny(u.Host, "[]") || strings.Contains(u.Hostname(), ":") {
+		ip, err := netip.ParseAddr(u.Hostname())
+		if err != nil || !ip.Is6() || ip.Zone() != "" || !strings.HasPrefix(u.Host, "[") {
+			return false
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return false
+		}
+	}
+	// Support installations below a path prefix, without ambiguous URL escaping.
+	p := strings.TrimSuffix(u.Path, "/")
+	return u.EscapedPath() == u.Path && !strings.Contains(u.Path, "//") && (p == "" || path.Clean(p) == p)
+}
+
+func (base GitLabURL) endpoint() string {
+	if base == "" {
+		return ""
+	}
+	u, err := url.Parse(string(base))
+	if err != nil {
+		return string(base) // Invalid settings are rejected by New.
+	}
+	root := strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), "/api/v4")
+	return "https://" + strings.TrimSuffix(strings.ToLower(u.Host), ":443") + root
+}
+
 func newLab(c Config, h *http.Client) (Provider, error) {
-	client, err := gitlab.NewClient(c.Token, gitlab.WithHTTPClient(h), gitlab.WithoutRetries())
+	opts := []gitlab.ClientOptionFunc{gitlab.WithHTTPClient(h), gitlab.WithoutRetries()}
+	if c.BaseURL != "" {
+		opts = append(opts, gitlab.WithBaseURL(c.BaseURL.endpoint()))
+	}
+	client, err := gitlab.NewClient(c.Token, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +155,11 @@ func (l *lab) Merged(ctx context.Context, n int64) (Merge, error) {
 			files = append(files, change)
 		}
 		if resp.NextPage == 0 {
-			return checked(sha, files, count)
+			merge, err := checked(sha, files, count)
+			if err == nil && mr.Author != nil {
+				merge.AuthorID = mr.Author.ID
+			}
+			return merge, err
 		}
 	}
 	return Merge{}, ErrMerge

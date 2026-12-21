@@ -3,6 +3,7 @@ package gitpublish
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,18 +16,46 @@ import (
 	"github.com/karma-git/stackbyline/internal/document"
 )
 
+// Author is either a positive Stackbyline user ID or the explicit GitLab
+// selector. A negative number in configuration must never select MR authors.
+type Author int64
+
+const MergeRequestAuthor Author = -1
+
+func (a *Author) UnmarshalJSON(raw []byte) error {
+	if string(raw) == `"merge_request"` {
+		*a = MergeRequestAuthor
+		return nil
+	}
+	var id int64
+	if err := json.Unmarshal(raw, &id); err != nil || id <= 0 {
+		return errors.New("expected a positive author ID or merge_request")
+	}
+	*a = Author(id)
+	return nil
+}
+
+func (a Author) MarshalJSON() ([]byte, error) {
+	if a == MergeRequestAuthor {
+		return json.Marshal("merge_request")
+	}
+	return json.Marshal(int64(a))
+}
+
 type Config struct {
-	ID         string `json:"id"`
-	Provider   string `json:"provider"`
-	Project    int64  `json:"project"`
-	Repository string `json:"repository"` // GitHub owner/name
-	Branch     string `json:"branch"`
-	Directory  string `json:"directory"`
-	Author     int64  `json:"author"`
-	Secret     string `json:"secret"`
-	Token      string `json:"token"`
-	Disabled   bool   `json:"disabled"`
-	Validation string `json:"validation,omitempty"`
+	ID             string    `json:"id"`
+	Provider       string    `json:"provider"`
+	Project        int64     `json:"project"`
+	Repository     string    `json:"repository"` // GitHub owner/name
+	Branch         string    `json:"branch"`
+	Directory      string    `json:"directory"`
+	Author         Author    `json:"author"`
+	BaseURL        GitLabURL `json:"base_url,omitempty"`
+	IdentityIssuer string    `json:"identity_issuer,omitempty"`
+	Secret         string    `json:"secret"`
+	Token          string    `json:"token"`
+	Disabled       bool      `json:"disabled"`
+	Validation     string    `json:"validation,omitempty"`
 }
 
 type File struct {
@@ -34,8 +63,9 @@ type File struct {
 	Removed        bool
 }
 type Merge struct {
-	SHA   string
-	Files []File
+	SHA      string
+	Files    []File
+	AuthorID int64 // Provider user ID from the verified merge, never the webhook actor.
 }
 type Provider interface {
 	// Event verifies the delivery. Zero means an authenticated but irrelevant event.
@@ -56,14 +86,30 @@ var (
 )
 
 func (c Config) Source() string {
-	return fmt.Sprintf("%s:%s:%d", c.ID, c.Provider, c.Project)
+	key := fmt.Sprintf("%s:%s:%d", c.ID, c.Provider, c.Project)
+	// Preserve existing GitLab.com references. Project IDs on other
+	// installations belong to independent namespaces.
+	if base := c.BaseURL.endpoint(); base != "" && base != "https://gitlab.com" {
+		key += ":" + base
+	}
+	return key
 }
 func (c Config) Includes(path string) bool {
 	return fs.ValidPath(path) && strings.HasPrefix(path, c.Directory+"/") && strings.HasSuffix(path, ".md") && !strings.ContainsAny(path, "\\\x00")
 }
 func New(c Config) (Provider, error) {
-	if !validID.MatchString(c.ID) || c.Project <= 0 || c.Author <= 0 || len(c.Secret) < 16 || c.Token == "" || c.Branch == "" || !fs.ValidPath(c.Directory) || c.Directory == "." {
+	if !validID.MatchString(c.ID) || c.Project <= 0 || len(c.Secret) < 16 || c.Token == "" || c.Branch == "" || !fs.ValidPath(c.Directory) || c.Directory == "." {
 		return nil, errors.New("invalid Git publishing connection")
+	}
+	if c.BaseURL != "" && (c.Provider != "gitlab" || !validHTTPSURL(string(c.BaseURL))) {
+		return nil, ErrGitLabURL
+	}
+	if c.Author == MergeRequestAuthor {
+		if c.Provider != "gitlab" || !validHTTPSURL(c.IdentityIssuer) {
+			return nil, errors.New("author merge_request requires GitLab and an explicit HTTPS identity_issuer")
+		}
+	} else if c.Author <= 0 || c.IdentityIssuer != "" {
+		return nil, errors.New("expected a positive Git author ID without identity_issuer")
 	}
 	client := &http.Client{Timeout: 8 * time.Second, Transport: bounded{http.DefaultTransport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	switch c.Provider {
@@ -103,7 +149,7 @@ func checked(sha string, files []File, count int) (Merge, error) {
 		}
 		seen[f.Path] = true
 	}
-	return Merge{sha, files}, nil
+	return Merge{SHA: sha, Files: files}, nil
 }
 
 const maxFile = document.MaxFile

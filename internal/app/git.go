@@ -7,9 +7,11 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/karma-git/stackbyline/internal/articlecheck"
 	"github.com/karma-git/stackbyline/internal/document"
 	"github.com/karma-git/stackbyline/internal/gitpublish"
@@ -29,7 +31,9 @@ func (c *Config) loadGit(raw string) error {
 	var entries []gitpublish.Config
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&entries) != nil || dec.Decode(new(any)) != io.EOF {
+	if err := dec.Decode(&entries); errors.Is(err, gitpublish.ErrGitLabURL) {
+		return err
+	} else if err != nil || dec.Decode(new(any)) != io.EOF {
 		return errors.New("invalid GIT_CONNECTIONS")
 	}
 	g := &gitPublishing{connections: map[string]*gitConnection{}}
@@ -179,6 +183,43 @@ type importResult struct {
 	Retryable bool   `json:"retryable,omitempty"`
 }
 
+var (
+	missingMRAuthor = problem{422, "GitLab did not return an MR author ID"}
+	unknownMRAuthor = problem{422, "MR author has not signed in to Stackbyline"}
+	deniedMRAuthor  = problem{403, "MR author needs the author or admin role"}
+	foreignArticle  = problem{403, "Only the article author or an administrator can edit this article"}
+)
+
+// Keep the verified actor local to this delivery. Webhooks and retries share
+// the same connection, but two simultaneous MRs can have different authors.
+type importActor struct {
+	id      int64
+	subject string
+}
+
+func (s *server) mergeActor(ctx context.Context, c *gitConnection, merge gitpublish.Merge) (importActor, error) {
+	if c.Author != gitpublish.MergeRequestAuthor {
+		return importActor{id: int64(c.Author)}, nil
+	}
+	if merge.AuthorID <= 0 {
+		return importActor{}, missingMRAuthor
+	}
+	actor := importActor{subject: strconv.FormatInt(merge.AuthorID, 10)}
+	var role string
+	err := s.pool.QueryRow(ctx, `SELECT u.id,u.role FROM identities i JOIN users u ON u.id=i.user_id
+ WHERE i.issuer=$1 AND i.subject=$2`, c.IdentityIssuer, actor.subject).Scan(&actor.id, &role)
+	if err == pgx.ErrNoRows {
+		return actor, unknownMRAuthor
+	}
+	if err != nil {
+		return actor, err
+	}
+	if role != "author" && role != "admin" {
+		return actor, deniedMRAuthor
+	}
+	return actor, nil
+}
+
 func (s *server) importMerge(ctx context.Context, w http.ResponseWriter, conn *gitConnection, n int64) error {
 	// Both entry points have authenticated the caller. A provider can close
 	// its socket before the last file finishes. Keep a bounded synchronous job.
@@ -188,6 +229,7 @@ func (s *server) importMerge(ctx context.Context, w http.ResponseWriter, conn *g
 	if err != nil {
 		return problem{502, "Could not verify merged request and complete file list"}
 	}
+	actor, actorErr := s.mergeActor(ctx, conn, merge)
 	results := []importResult{}
 	retry := false
 	for _, f := range merge.Files {
@@ -203,20 +245,26 @@ func (s *server) importMerge(ctx context.Context, w http.ResponseWriter, conn *g
 		} else if ctx.Err() != nil {
 			result.Status = gitUnavailable.message
 			retry = true
-		} else if err = s.importFile(ctx, conn, n, merge.SHA, &result); err != nil {
-			result.Status = "import failed; retry this merge"
-			var p problem
-			if errors.As(err, &p) {
-				result.Status = p.message
-				retry = retry || p.code >= 500
-			} else {
-				retry = true
+		} else {
+			err := actorErr
+			if err == nil {
+				err = s.importFile(ctx, conn, actor, n, merge.SHA, &result)
+			}
+			if err != nil {
+				var p problem
+				if errors.As(err, &p) {
+					result.Status = p.message
+					retry = retry || p.code >= 500
+				} else {
+					result.Status = "import failed; retry this merge"
+					retry = true
+				}
 			}
 		}
 		result.guidance()
 		results = append(results, result)
 	}
-	if err := s.recordFailures(ctx, conn, n, merge.SHA, results); err != nil {
+	if err := s.recordFailures(ctx, conn, actor.id, n, merge.SHA, results); err != nil {
 		log.Printf("could not save Git import failures for connection %q, request %d", conn.ID, n)
 		retry = true
 	}
