@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,6 +19,7 @@ import (
 var (
 	parser  = goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 	russian = regexp.MustCompile(`[А-Яа-яЁё]`)
+	english = regexp.MustCompile(`[A-Za-z]`)
 	address = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://|www\.|mailto:)[^\s<>\]\)]+`)
 	// Common shell prompts and bare command lines. Commands in backticks or
 	// fenced blocks are excluded structurally, regardless of shell or language.
@@ -30,6 +32,7 @@ type span struct{ start, end int }
 type element struct {
 	kind   ast.NodeKind
 	target string
+	end    bool
 }
 
 // Keep source offsets rather than reserializing the AST. This also preserves
@@ -41,6 +44,9 @@ func parse(src string) ([]span, []element) {
 	var structure []element
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
+			if n.HasChildren() {
+				structure = append(structure, element{kind: n.Kind(), end: true})
+			}
 			return ast.WalkContinue, nil
 		}
 		e := element{kind: n.Kind()}
@@ -63,6 +69,25 @@ func parse(src string) ([]span, []element) {
 			e.target, ref = string(v.Destination), v.Reference
 		case *ast.AutoLink:
 			e.target = string(v.URL(b))
+		case *ast.Heading:
+			e.target = strconv.Itoa(v.Level)
+		case *ast.Emphasis:
+			e.target = strconv.Itoa(v.Level)
+		case *ast.CodeSpan:
+			e.target = string(v.Text(b))
+		case *ast.CodeBlock:
+			e.target = string(v.Lines().Value(b))
+		case *ast.FencedCodeBlock:
+			if v.Info != nil {
+				e.target = string(v.Info.Segment.Value(b))
+			}
+			e.target += "\x00" + string(v.Lines().Value(b))
+		case *ast.HTMLBlock:
+			e.target = string(v.Text(b))
+		case *ast.RawHTML:
+			e.target = string(v.Segments.Value(b))
+		case *ast.List:
+			e.target = string(v.Marker) + strconv.Itoa(v.Start)
 		}
 		structure = append(structure, e)
 		// A shortcut or collapsed label also identifies its definition.
@@ -119,7 +144,7 @@ func addProse(spans []span, src string, start, end int) []span {
 			}
 		}
 		s := src[start:stop]
-		if russian.MatchString(s) {
+		if russian.MatchString(s) || english.MatchString(s) {
 			left := len(s) - len(strings.TrimLeftFunc(s, unicode.IsSpace))
 			right := len(strings.TrimRightFunc(s, unicode.IsSpace))
 			spans = append(spans, span{start + left, start + right})
@@ -129,32 +154,92 @@ func addProse(spans []span, src string, start, end int) []span {
 	return spans
 }
 
-// IsRussian detects at least one Russian letter in translatable title or
-// body text. Tags, descriptions, URLs and examples alone do not opt in.
-func IsRussian(doc document.Document) bool {
+// Language gives explicit metadata priority. Preserve Russian detection for
+// mixed technical prose. Tags, descriptions, URLs and examples do not opt in.
+func Language(doc document.Document) string {
+	if doc.Language != "" {
+		return doc.Language
+	}
+	lang := "und"
 	for _, s := range []string{doc.Title, doc.Body} {
-		if russian.MatchString(s) {
-			if spans, _ := parse(s); len(spans) > 0 {
-				return true
+		spans, _ := parse(s)
+		for _, p := range spans {
+			if russian.MatchString(s[p.start:p.end]) {
+				return "ru"
 			}
+			lang = "en"
 		}
 	}
-	return false
+	return lang
+}
+
+func IsRussian(doc document.Document) bool { return Language(doc) == "ru" }
+
+func Target(source string) string {
+	switch source {
+	case "ru":
+		return "en"
+	case "en":
+		return "ru"
+	}
+	return ""
+}
+
+// Validate compares a complete candidate with the source, including protected
+// code and link destinations that never pass through the model. Both model
+// output and externally supplied Markdown must pass this same check.
+func Validate(source, candidate document.Document) error {
+	if candidate.Normalize(true) != nil {
+		return errOutput
+	}
+	for _, pair := range [][2]string{{source.Title, candidate.Title}, {source.Description, candidate.Description}, {source.Body, candidate.Body}} {
+		a, b := pair[0], pair[1]
+		if a == b {
+			continue
+		}
+		// A description may be added or omitted if it contains only prose.
+		if a == "" {
+			a = "text"
+		}
+		if b == "" {
+			b = "text"
+		}
+		_, expected := parse(a)
+		_, actual := parse(b)
+		if !slices.Equal(expected, actual) || !slices.Equal(address.FindAllString(a, -1), address.FindAllString(b, -1)) {
+			return errOutput
+		}
+	}
+	return nil
 }
 
 func (c *chat) Translate(ctx context.Context, doc document.Document) (document.Document, error) {
 	if err := doc.Normalize(true); err != nil {
 		return document.Document{}, errRejected
 	}
+	original, source := doc, Language(doc)
+	if Target(source) == "" {
+		return document.Document{}, errRejected
+	}
+	letters := russian
+	if source == "en" {
+		letters = english
+	}
 	fields := []*string{&doc.Title, &doc.Description, &doc.Body}
 	var input []string
 	spans := make([][]span, len(fields))
-	original := make([][]element, len(fields))
 	for i, f := range fields {
-		spans[i], original[i] = parse(*f)
-		for _, p := range spans[i] {
+		plain, _ := parse(*f)
+		for _, p := range plain {
+			if !letters.MatchString((*f)[p.start:p.end]) {
+				continue
+			}
+			spans[i] = append(spans[i], p)
 			input = append(input, (*f)[p.start:p.end])
 		}
+	}
+	if len(input) == 0 {
+		return document.Document{}, errRejected
 	}
 
 	var output []string
@@ -165,7 +250,7 @@ func (c *chat) Translate(ctx context.Context, doc document.Document) (document.D
 			size += len(input[n])
 			n++
 		}
-		answers, err := c.complete(ctx, input[:n])
+		answers, err := c.complete(ctx, input[:n], source)
 		if err != nil {
 			return document.Document{}, err
 		}
@@ -191,12 +276,9 @@ func (c *chat) Translate(ctx context.Context, doc document.Document) (document.D
 		}
 		b.WriteString((*f)[last:])
 		*f = b.String()
-		// Reject additions such as HTML, fences, links, lists or inline markup.
-		if _, actual := parse(*f); !slices.Equal(original[i], actual) {
-			return document.Document{}, errOutput
-		}
 	}
-	if err := doc.Normalize(true); err != nil {
+	doc.Language = Target(source)
+	if err := Validate(original, doc); err != nil {
 		return document.Document{}, errOutput
 	}
 	return doc, nil

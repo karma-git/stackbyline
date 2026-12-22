@@ -201,6 +201,7 @@ func (h header) explain(n *yaml.Node, s *jsonschema.Schema, data any, field stri
 }
 
 var valueHint = map[string]string{
+	"language":    "Choose ru or en, or omit language to detect it.",
 	"title":       "Write a nonempty title without NUL characters.",
 	"description": "Remove NUL characters from the description.",
 	"tags":        "Start each tag with a letter or digit. Use letters, digits and + # . _ - without spaces.",

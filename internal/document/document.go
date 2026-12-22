@@ -27,6 +27,7 @@ const MaxFile = MaxBody + MaxFrontmatter + (1 << 10) // includes BOM and delimit
 type Metadata struct {
 	Title       string    `json:"title" yaml:"title"`
 	Description string    `json:"description" yaml:"description"`
+	Language    string    `json:"language,omitempty" yaml:"language,omitempty"`
 	Tags        []string  `json:"tags" yaml:"tags"`
 	Related     []CodeRef `json:"related,omitempty" yaml:"related,omitempty"`
 }
@@ -38,6 +39,9 @@ type Document struct {
 var Tag = regexp.MustCompile(`^[\pL\pN][\pL\pN+#._-]{0,39}$`)
 
 func (d *Document) Normalize(publish bool) error {
+	if d.Language != "" && d.Language != "ru" && d.Language != "en" {
+		return errors.New("Choose ru or en, or omit language to detect it")
+	}
 	d.Title = strings.TrimSpace(d.Title)
 	d.Description = strings.TrimSpace(d.Description)
 	if len(d.Body) > MaxBody || !utf8.ValidString(d.Body) || strings.ContainsRune(d.Body+d.Title+d.Description, 0) {
@@ -84,7 +88,7 @@ func (d Document) Export() ([]byte, error) {
 	return []byte("---\n" + string(b) + "---\n" + d.Body), nil
 }
 
-var errMetadata = errors.New("Expected YAML title, description, tags and optional related references")
+var errMetadata = errors.New("Expected YAML title, description, tags and optional language and related references")
 
 // Split separates the optional YAML header without decoding or normalizing
 // values. Keep the original line endings and byte lengths for both readers.
@@ -147,12 +151,46 @@ func Render(src string) (string, error) {
 
 // RenderTree also returns the exact syntax tree used for the sanitized HTML.
 func RenderTree(src string) (string, ast.Node, error) {
+	return renderTree(src, "")
+}
+
+// RenderTranslation preserves the original heading IDs. Link destinations
+// cannot change during translation, even when the heading text changes.
+func RenderTranslation(original, translated string) (string, error) {
+	html, _, err := renderTree(translated, original)
+	return html, err
+}
+
+func headings(root ast.Node) []ast.Node {
+	var result []ast.Node
+	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering && n.Kind() == ast.KindHeading {
+			result = append(result, n)
+		}
+		return ast.WalkContinue, nil
+	})
+	return result
+}
+
+func renderTree(src, original string) (string, ast.Node, error) {
 	var b bytes.Buffer
 	if len(src) > MaxBody {
 		return "", nil, errors.New("document too large")
 	}
 	raw := []byte(src)
 	tree := md.Parser().Parse(text.NewReader(raw))
+	if original != "" && strings.Contains(original, "#") {
+		srcHeadings := headings(md.Parser().Parse(text.NewReader([]byte(original))))
+		dstHeadings := headings(tree)
+		if len(srcHeadings) != len(dstHeadings) {
+			return "", nil, errors.New("translation headings changed")
+		}
+		for i, heading := range srcHeadings {
+			if id, ok := heading.AttributeString("id"); ok {
+				dstHeadings[i].SetAttributeString("id", id)
+			}
+		}
+	}
 	if err := md.Renderer().Render(&b, raw, tree); err != nil {
 		return "", nil, err
 	}

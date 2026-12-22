@@ -246,10 +246,13 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		mux.HandleFunc("POST /api/articles/{slug}/speech", s.handle(s.queueSpeech, true))
 		mux.HandleFunc("GET /audio/{asset}", s.handle(s.audio, !c.Public))
 	}
-	if c.Translator != nil {
+	if c.translationsEnabled() {
 		mux.HandleFunc("GET /api/translations", s.handle(s.reviews, true))
 		mux.HandleFunc("GET /api/articles/{slug}/translation", s.handle(s.review, true))
-		mux.HandleFunc("POST /api/articles/{slug}/translation", s.handle(s.changeTranslation(false), true))
+		mux.HandleFunc("PUT /api/articles/{slug}/translation", s.handle(s.uploadTranslation, true))
+		if c.Translator != nil {
+			mux.HandleFunc("POST /api/articles/{slug}/translation", s.handle(s.changeTranslation(false), true))
+		}
 		mux.HandleFunc("POST /api/articles/{slug}/translation/approve", s.handle(s.changeTranslation(true), true))
 	}
 	if c.JobsEnabled() {
@@ -284,7 +287,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	if c.git != nil {
 		mux.HandleFunc("GET /git-imports", spa)
 	}
-	if c.Translator != nil {
+	if c.translationsEnabled() {
 		mux.HandleFunc("GET /translations", spa)
 		mux.HandleFunc("GET /translations/{slug}", spa)
 	}

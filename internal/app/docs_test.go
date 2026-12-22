@@ -42,7 +42,7 @@ func TestOpenAPIFeatures(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if languages := doc.Components.Schemas["ArticleLanguage"].Enum; !slices.Contains(languages, "ru") || slices.Contains(languages, "en") != all {
+		if languages := doc.Components.Schemas["ArticleLanguage"].Enum; !slices.Contains(languages, "ru") || !slices.Contains(languages, "en") {
 			t.Fatalf("wrong language list %v", languages)
 		}
 		var views []string
@@ -114,5 +114,42 @@ func TestAPIDocs(t *testing.T) {
 			guest.call(t, "GET", "/docs/", nil, 308)
 			guest.call(t, "GET", "/docs/unlisted.js", nil, 404)
 		})
+	}
+}
+
+func TestTranslationDocs(t *testing.T) {
+	pool := testPool(t)
+	for _, mode := range []string{"off", "manual", "model"} {
+		cfg := Config{Demo: true, Media: t.TempDir(), ManualTranslation: mode == "manual"}
+		if mode == "model" {
+			cfg.Translator = &fakeTranslator{}
+		}
+		h, err := New(t.Context(), cfg, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spec struct {
+			Paths      map[string]map[string]any
+			Components struct {
+				Schemas       map[string]any
+				RequestBodies map[string]any `yaml:"requestBodies"`
+			}
+		}
+		raw := (client{h: h}).call(t, "GET", "/openapi.yaml", nil, 200)
+		if err := yaml.Unmarshal([]byte(raw), &spec); err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/articles/{slug}/translation"
+		visible := mode != "off"
+		for method, want := range map[string]bool{"get": visible, "put": visible, "post": mode == "model"} {
+			if (spec.Paths[path][method] != nil) != want {
+				t.Errorf("%s unexpected %s", mode, method)
+			}
+		}
+		if (spec.Paths[path+"/approve"]["post"] != nil) != visible ||
+			(spec.Components.Schemas["TranslationDraft"] != nil) != visible ||
+			(spec.Components.RequestBodies["Revision"] != nil) != (mode == "model") {
+			t.Error("wrong translation routes or schemas", mode)
+		}
 	}
 }

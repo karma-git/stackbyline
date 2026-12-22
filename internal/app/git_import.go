@@ -118,10 +118,7 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, actor importA
 	default:
 		return gitUnavailable
 	}
-	lang := "und"
-	if translation.IsRussian(d) {
-		lang = "ru"
-	}
+	lang := translation.Language(d)
 	ref := gitRef{ID: c.ID, Source: source, Path: file, SHA: sha, Language: lang, Length: utf8.RuneCountInString(d.Body), Hash: docHash(d), Validation: c.Validation}
 	var out saved
 	status := "published"
@@ -200,15 +197,15 @@ func (s *server) publishGit(ctx context.Context, tx pgx.Tx, owner, editor int64,
 		if len(slug) > 80 {
 			return problem{422, "filename produces a slug longer than 80 characters"}
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,related,status,published_at)
-   VALUES($1,$2,$3,$4,$5,'',$7,`+gitIndex+`,$8,$9,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
-			owner, d.Title, d.Description, d.Tags, ref, d.Body, html, slug, d.Related).Scan(&out.ID, &out.Slug, &out.Version)
+		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,related,status,published_at,language)
+   VALUES($1,$2,$3,$4,$5,'',$7,`+gitIndex+`,$8,$9,'published',now(),$10) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
+			owner, d.Title, d.Description, d.Tags, ref, d.Body, html, slug, d.Related, ref.Language).Scan(&out.ID, &out.Slug, &out.Version)
 		if err == pgx.ErrNoRows {
 			return problem{409, "article address already taken"}
 		}
 	} else {
 		err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,git_source=$5,body_html=$7,related=$8,search=`+gitIndex+`,
-   version=version+1,updated_at=now() WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body, html, d.Related).Scan(&out.Version)
+   version=version+1,updated_at=now(),language=$9 WHERE id=$1 RETURNING version`, out.ID, d.Title, d.Description, d.Tags, ref, d.Body, html, d.Related, ref.Language).Scan(&out.Version)
 	}
 	if err != nil {
 		return err
@@ -220,8 +217,8 @@ func (s *server) publishGit(ctx context.Context, tx pgx.Tx, owner, editor int64,
 		document.Metadata
 		Git gitRef `json:"git"`
 	}{d.Metadata, ref})
-	if err == nil && s.Translator != nil && ref.Language == "ru" {
-		return enqueue(ctx, tx, translationJob(out.ID, out.Version))
+	if target := translation.Target(ref.Language); err == nil && s.Translator != nil && target != "" {
+		return enqueue(ctx, tx, translationJob(out.ID, out.Version, target))
 	}
 	return err
 }

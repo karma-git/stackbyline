@@ -43,6 +43,10 @@ func TestMetadata(t *testing.T) {
 		{"title: \"\\u3000\"", "metadata.value"},
 		{"title: [Topic]", "metadata.type"},
 		{"title: Topic\nslug: example", "metadata.unknown"},
+		{"title: Topic\nlanguage: en", ""},
+		{"title: Topic\nlanguage: ru", ""},
+		{"title: Topic\nlanguage: fr", "metadata.value"},
+		{"title: Topic\nlanguage: 42", "metadata.type"},
 		{"description: No title", "metadata.required"},
 		{"title: Topic\ntags: go", "metadata.type"},
 		{"title: Topic\ntags: [go, go]", "metadata.duplicate"},
@@ -87,6 +91,7 @@ func TestPositions(t *testing.T) {
 func TestTypeGuidance(t *testing.T) {
 	for _, tc := range []struct{ field, message string }{
 		{"tags: 42", "list for tags"},
+		{"language: fr", "ru or en"},
 		{"related: [true]", "mapping"},
 		{"description: 2026-03-19", "Quote"},
 		{"draft: false", "unknown field"},

@@ -28,6 +28,7 @@
         "ENABLE_READER": { "type": ["boolean", "null"] },
         "ENABLE_GIT": { "type": ["boolean", "null"] },
         "ENABLE_TRANSLATION": { "type": ["boolean", "null"] },
+        "ENABLE_MANUAL_TRANSLATION": { "type": ["boolean", "null"] },
         "ENABLE_SPEECH": { "type": ["boolean", "null"] },
         "BEHIND_CLOUDFLARE_TUNNEL": { "type": ["boolean", "null"] }
       }

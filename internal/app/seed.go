@@ -29,6 +29,8 @@ func (s *server) seed(ctx context.Context) error {
 		return err
 	}
 	var ids []int64
+	// Startup must not send the bundled demo corpus to external providers.
+	seed := &server{pool: s.pool}
 	for _, profile := range demoUsers {
 		uid, err := s.q.AddUser(ctx, db.AddUserParams{Name: profile[1], Role: profile[3]})
 		if err != nil {
@@ -51,7 +53,7 @@ func (s *server) seed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		a, err := s.persist(ctx, ids[author], "", submission{Document: d, Status: "published"})
+		a, err := seed.persist(ctx, ids[author], "", submission{Document: d, Status: "published"})
 		if err != nil {
 			return err
 		}

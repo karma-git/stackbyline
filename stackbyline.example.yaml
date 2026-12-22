@@ -18,6 +18,7 @@ enable_mcp: true
 # enable_comments: true
 # enable_endorsements: true
 # enable_reader: true
+# enable_manual_translation: true  # upload and review without a model
 # enable_gravatar: true
 # enable_git: true
 # Supply GIT_CONNECTIONS separately or put this list in a private file.

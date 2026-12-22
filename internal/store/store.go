@@ -28,6 +28,8 @@ func Migrate(ctx context.Context, p *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	_, err = provider.Up(ctx)
-	return err
+	if _, err = provider.Up(ctx); err != nil {
+		return err
+	}
+	return backfillLanguages(ctx, p)
 }

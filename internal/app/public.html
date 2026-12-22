@@ -9,7 +9,7 @@
 <meta property="og:url" content="{{.URL}}"><meta property="og:title" content="{{.Title}}">{{end}}
 {{if .Article}}<meta property="og:type" content="article">
 <meta name="description" content="{{.Description}}"><meta property="og:description" content="{{.Description}}">{{end}}
-<link rel="alternate" type="application/rss+xml" href="/feed.xml" title="{{.Brand.Name}}">
+<link rel="alternate" type="application/rss+xml" href="/feed.xml{{if .Lang}}?lang={{.Lang}}{{end}}" title="{{.Brand.Name}}">
 </head>
 <body>
 <nav aria-label="Main">
@@ -54,7 +54,10 @@
 </main>
 {{else}}
 <main>{{with .Article}}
-<article>{{if .English}}<div><a href="{{.OriginalURL}}" lang="ru">Русский</a> · <a href="{{.OriginalURL}}?lang=en">English</a>{{if .Stale}} <small>English translation of a previous revision</small>{{end}}</div>{{end}}
+<article lang="{{.Language}}">{{if .Target}}<div>
+<a href="{{.OriginalURL}}" lang="{{if eq .Target "ru"}}en{{else}}ru{{end}}">{{if eq .Target "ru"}}English{{else}}Русский{{end}}</a> ·
+<a href="{{.OriginalURL}}?lang={{.Target}}" lang="{{.Target}}">{{if eq .Target "ru"}}Русский{{else}}English{{end}}</a>
+{{if .Stale}} <small>{{if eq .Target "ru"}}Russian{{else}}English{{end}} translation of a previous revision</small>{{end}}</div>{{end}}
 <h1>{{.Title}}</h1><small>{{.Author}} · {{.Published.Format "2 Jan 2006"}}</small>
 <p>{{.Description}}</p>
 {{with $.Tracks}}
@@ -66,13 +69,14 @@
 {{.Body}}</article>
 {{else}}
 <h1>Engineering articles</h1>
-<form action="/" method="get"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" aria-label="Search articles" placeholder="Search articles" name="q" value="{{.Search}}"></form>
-{{range .Articles}}<article><small>{{.Author}} · {{.Published.Format "2 Jan 2006"}}</small><h2><a href="{{.URL}}">{{.Title}}</a></h2><p>{{.Description}}</p></article>{{else}}<p>No articles found.</p>{{end}}
+<form action="/" method="get"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" aria-label="Search articles" placeholder="Search articles" name="q" value="{{.Search}}">{{if .Lang}}<input type="hidden" name="lang" value="{{.Lang}}">{{end}}</form>
+{{if .Translations}}<p><a href="/?q={{.Search}}">Originals</a> · <a lang="en" href="/?lang=en&amp;q={{.Search}}">English</a> · <a lang="ru" href="/?lang=ru&amp;q={{.Search}}">Русский</a></p>{{end}}
+{{range .Articles}}<article lang="{{.Language}}"><small>{{.Author}} · {{.Published.Format "2 Jan 2006"}}{{if and .Stale (eq .Language .Target)}} · Translation of a previous revision{{end}}</small><h2><a href="{{.URL}}">{{.Title}}</a></h2><p>{{.Description}}</p></article>{{else}}<p>No articles found.</p>{{end}}
 {{with .Next}}<a href="{{.}}">Older articles →</a>{{end}}
 {{end}}</main>
 {{end}}
 <footer>
-  <a href="/feed.xml"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4a16 16 0 0 1 16 16M4 11a9 9 0 0 1 9 9"/><circle cx="5" cy="19" r="1"/></svg>RSS</a>
+  <a href="/feed.xml{{if .Lang}}?lang={{.Lang}}{{end}}"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 4a16 16 0 0 1 16 16M4 11a9 9 0 0 1 9 9"/><circle cx="5" cy="19" r="1"/></svg>RSS</a>
   {{if .Privacy}}<a href="/privacy">Privacy</a>{{end}}
   <a href="/docs">API docs</a>
 </footer>

@@ -38,5 +38,6 @@ features:
   ENABLE_READER: null         # mobile API
   ENABLE_GIT: null            # requires GIT_CONNECTIONS
   ENABLE_TRANSLATION: null    # model provider
+  ENABLE_MANUAL_TRANSLATION: null  # manual review without a model
   ENABLE_SPEECH: null         # ElevenLabs
   BEHIND_CLOUDFLARE_TUNNEL: null  # trust CF-Connecting-IP

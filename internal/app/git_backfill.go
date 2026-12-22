@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/karma-git/stackbyline/internal/document"
+	"github.com/karma-git/stackbyline/internal/translation"
 )
 
 // BackfillGitHTML upgrades articles imported by the original 011 pilot.
@@ -20,9 +22,10 @@ func BackfillGitHTML(ctx context.Context, cfg Config, pool *pgxpool.Pool) error 
 		var id int64
 		var version int
 		var ref gitRef
-		err := pool.QueryRow(ctx, `SELECT id,version,git_source FROM articles
+		var title string
+		err := pool.QueryRow(ctx, `SELECT id,version,git_source,title FROM articles
  WHERE id>$1 AND status='published' AND git_source IS NOT NULL AND body_html=''
- ORDER BY id LIMIT 1`, lastID).Scan(&id, &version, &ref)
+ ORDER BY id LIMIT 1`, lastID).Scan(&id, &version, &ref, &title)
 		if err == pgx.ErrNoRows {
 			break
 		}
@@ -43,12 +46,14 @@ func BackfillGitHTML(ctx context.Context, cfg Config, pool *pgxpool.Pool) error 
 			failed++
 			continue
 		}
+		// Legacy snapshots without prose may not have had enough information to detect a language.
+		lang := translation.Language(document.Document{Metadata: document.Metadata{Title: title}, Body: body})
 		// Never overwrite a concurrent publication or restore an archived article.
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			var uid int64
-			err := tx.QueryRow(ctx, `UPDATE articles SET body_html=$4
+			err := tx.QueryRow(ctx, `UPDATE articles SET body_html=$4,language=CASE WHEN language='und' THEN $5 ELSE language END
  WHERE id=$1 AND version=$2 AND git_source=$3 AND body_html='' AND status='published'
- RETURNING author_id`, id, version, ref, html).Scan(&uid)
+ RETURNING author_id`, id, version, ref, html, lang).Scan(&uid)
 			if err == pgx.ErrNoRows {
 				return nil
 			}

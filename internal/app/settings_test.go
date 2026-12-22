@@ -335,3 +335,22 @@ func TestQueueConfigErrors(t *testing.T) {
 		requireError("--kafka-sasl-password-file=" + path)
 	}
 }
+
+func TestManualTranslationSettings(t *testing.T) {
+	env := environment{"BASE_URL": "https://team.example", "STACKBYLINE_CONFIG": settingsFile(t, "enable_manual_translation: true\n")}
+	check := func(want bool, args ...string) {
+		t.Helper()
+		opt, err := ParseStartup(append(args, "--check-config"), env.lookup, io.Discard)
+		c := opt.Config
+		if err != nil || c.ManualTranslation != want || c.features()["translation"] != want || c.features()["translation_generation"] || c.JobsEnabled() {
+			t.Fatal("unexpected manual translation settings", err)
+		}
+	}
+	check(true)
+	env["ENABLE_MANUAL_TRANSLATION"] = "false"
+	check(false)
+	check(true, "--enable-manual-translation")
+	env["ENABLE_MANUAL_TRANSLATION"] = "true"
+	check(true)
+	check(false, "--enable-manual-translation=false")
+}

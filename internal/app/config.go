@@ -27,6 +27,7 @@ type Config struct {
 	Speech                                                                          speech.SpeechSynthesizer
 	Voices                                                                          map[string]string
 	Translator                                                                      translation.Translator
+	ManualTranslation                                                               bool
 	QueueDriver, NATS, Process                                                      string
 	Kafka                                                                           delivery.KafkaConfig
 	Brand                                                                           BrandConfig
@@ -92,6 +93,7 @@ func resolveConfig(get func(string) string) (Config, error) {
 	if c.Process != "" && c.Process != "all" && c.Process != "worker" && c.Process != "web" {
 		return c, errors.New("RELAY_PROCESS must be all, web or worker")
 	}
+	c.ManualTranslation = get("ENABLE_MANUAL_TRANSLATION") == "true"
 	if get("ENABLE_TRANSLATION") == "true" {
 		tr, e := translation.New(get("TRANSLATION_URL"), get("TRANSLATION_MODEL"), get("TRANSLATION_API_KEY"))
 		if e != nil {
@@ -168,6 +170,10 @@ func (c Config) JobsEnabled() bool {
 	return c.Translator != nil || c.Speech != nil || c.mirrorsEnabled()
 }
 
+func (c Config) translationsEnabled() bool {
+	return c.ManualTranslation || c.Translator != nil
+}
+
 func (c *Config) loadQueue(get func(string) string) error {
 	c.QueueDriver = get("QUEUE_DRIVER")
 	switch c.QueueDriver {
@@ -204,8 +210,10 @@ func (c Config) features() map[string]bool {
 		"gravatar": c.Gravatar, "social": c.Social, "comments": c.Comments,
 		"endorsements": c.Endorsements, "reader": c.Reader, "git": c.importsEnabled(), "git_mirror": c.mirrorsEnabled(),
 		"demo": c.Demo, "public_read": c.Public, "cloudflare_tunnel": c.BehindTunnel,
-		"ranking": c.Ranking, "mcp": c.MCP, "speech": c.Speech != nil, "translation": c.Translator != nil,
-		"oidc": c.Issuer != "" && c.Issuer != telegramIssuer, "okta": c.OktaIssuer != "",
+		"ranking": c.Ranking, "mcp": c.MCP, "speech": c.Speech != nil, "translation": c.translationsEnabled(),
+		"translation_generation": c.Translator != nil,
+		"manual_translation":     c.translationsEnabled(),
+		"oidc":                   c.Issuer != "" && c.Issuer != telegramIssuer, "okta": c.OktaIssuer != "",
 		"github": c.GitHubClientID != "", "google": c.GoogleClientID != "",
 		"telegram": c.TelegramClientID != "" || c.Issuer == telegramIssuer,
 	}
