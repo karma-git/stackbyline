@@ -13,6 +13,9 @@ resources:
 configMap: ""
 # Optional existing ConfigMap with theme.yaml and local branding assets.
 themeConfigMap: ""
+# Optional existing Secret mounted at /etc/stackbyline-kafka. Set the CA and
+# password file paths via YAML or existingSecret. See docs/jobs.md.
+kafkaSecret: ""
 # Server CLI flags have highest priority. Never put secrets in arguments.
 args: []
 
@@ -34,6 +37,6 @@ features:
   ENABLE_MCP: null            # authenticated MCP
   ENABLE_READER: null         # mobile API
   ENABLE_GIT: null            # requires GIT_CONNECTIONS
-  ENABLE_TRANSLATION: null    # model provider and NATS
-  ENABLE_SPEECH: null         # ElevenLabs and NATS
+  ENABLE_TRANSLATION: null    # model provider
+  ENABLE_SPEECH: null         # ElevenLabs
   BEHIND_CLOUDFLARE_TUNNEL: null  # trust CF-Connecting-IP

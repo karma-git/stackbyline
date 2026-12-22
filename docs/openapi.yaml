@@ -529,9 +529,24 @@ paths:
   /api/jobs/metrics:
     get:
       tags: [Translation and audio]
-      summary: Age in seconds of the oldest queued job, admin only
+      summary: Queue depth, age and delivery counters, admin only
       responses:
-        '200': {description: oldest_pending_seconds}
+        '200':
+          description: Pending work for active features and cumulative counters across workers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  oldest_pending_seconds: {type: number}
+                  due_jobs: {type: integer}
+                  overdue_jobs: {type: integer, description: Available for at least five minutes}
+                  running_jobs: {type: integer}
+                  expired_leases_total: {type: integer}
+                  delivery_errors_total: {type: integer}
+                  completed_jobs_total: {type: integer}
+                  completion_seconds_total: {type: number}
+        '403': {description: Requires administrator privileges}
   /api/articles/{slug}/translation:
     parameters:
     - {name: slug, in: path, required: true, schema: {type: string}}

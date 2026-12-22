@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/karma-git/stackbyline/internal/delivery"
 	"github.com/karma-git/stackbyline/internal/speech"
 	"github.com/karma-git/stackbyline/internal/translation"
 )
@@ -26,7 +27,8 @@ type Config struct {
 	Speech                                                                          speech.SpeechSynthesizer
 	Voices                                                                          map[string]string
 	Translator                                                                      translation.Translator
-	NATS, Process                                                                   string
+	QueueDriver, NATS, Process                                                      string
+	Kafka                                                                           delivery.KafkaConfig
 	Brand                                                                           BrandConfig
 	PrivacyFile                                                                     string
 	Addr, Origin, Media, Issuer, ClientID, Secret, Group, AdminSubject, DefaultRole string
@@ -111,13 +113,11 @@ func resolveConfig(get func(string) string) (Config, error) {
 		}
 		c.Speech = provider
 	}
-	if c.Translator != nil || c.Speech != nil {
-		c.NATS = get("NATS_URL")
-		if c.NATS == "" {
-			return c, errors.New("configure NATS_URL for jobs")
-		}
-	} else if c.Process == "worker" {
+	if !c.JobsEnabled() && c.Process == "worker" {
 		return c, errors.New("no providers configured for worker")
+	}
+	if err := c.loadQueue(get); err != nil {
+		return c, err
 	}
 	if c.Addr == "" {
 		c.Addr = ":3000"
@@ -162,6 +162,38 @@ func resolveConfig(get func(string) string) (Config, error) {
 		return c, err
 	}
 	return c, nil
+}
+
+func (c Config) JobsEnabled() bool { return c.Translator != nil || c.Speech != nil }
+
+func (c *Config) loadQueue(get func(string) string) error {
+	c.QueueDriver = get("QUEUE_DRIVER")
+	switch c.QueueDriver {
+	case "postgres":
+	case "nats":
+		if err := delivery.ValidateNATS(get("NATS_URL")); err != nil {
+			return err
+		}
+		if c.JobsEnabled() {
+			c.NATS = get("NATS_URL")
+		}
+	case "kafka":
+		cfg := delivery.KafkaConfig{
+			Brokers: strings.Split(get("KAFKA_BROKERS"), ","), Topic: get("KAFKA_TOPIC"),
+			ConsumerGroup: get("KAFKA_CONSUMER_GROUP"), TLSCAFile: get("KAFKA_TLS_CA_FILE"),
+			SASLMechanism: get("KAFKA_SASL_MECHANISM"), SASLUsername: get("KAFKA_SASL_USERNAME"),
+			SASLPasswordFile: get("KAFKA_SASL_PASSWORD_FILE"),
+		}
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
+		if c.JobsEnabled() {
+			c.Kafka = cfg
+		}
+	default:
+		return errors.New("QUEUE_DRIVER must be postgres, nats or kafka")
+	}
+	return nil
 }
 
 // features is an allowlist for the session bootstrap. Never serialize Config.

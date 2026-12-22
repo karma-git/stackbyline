@@ -1,10 +1,9 @@
-// Package delivery transports durable job IDs. Application state, retries
-// and idempotency belong to the database, not the queue.
 package delivery
 
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -12,12 +11,6 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
-
-type Broker interface {
-	Publish(context.Context, int64) error
-	Consume(context.Context, func(context.Context, int64) error) error
-	Close()
-}
 
 const (
 	streamName = "RELAY_JOBS"
@@ -32,6 +25,33 @@ type broker struct {
 	worker jetstream.Consumer
 }
 
+// ValidateNATS accepts the existing comma-separated server list, including
+// hosts without a scheme or port. Never return the parser's credentialed URL.
+func ValidateNATS(servers string) error {
+	invalid := errors.New("QUEUE_DRIVER=nats requires a valid NATS_URL")
+	for server := range strings.SplitSeq(servers, ",") {
+		server = strings.TrimSpace(server)
+		if !strings.Contains(server, "://") {
+			server = "nats://" + server
+		}
+		u, err := url.Parse(server)
+		if err != nil || u.Hostname() == "" {
+			return invalid
+		}
+		switch u.Scheme {
+		case "nats", "tls", "ws", "wss":
+		default:
+			return invalid
+		}
+		if port := u.Port(); port != "" {
+			if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+				return invalid
+			}
+		}
+	}
+	return nil
+}
+
 // Connect is called by the background reconnect loop, never by HTTP handlers.
 // Neither connection URLs nor raw broker errors (which may contain credentials)
 // should reach application logs.
@@ -39,8 +59,8 @@ func Connect(ctx context.Context, url string) (Broker, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(url) == "" {
-		return nil, errors.New("NATS URL required")
+	if err := ValidateNATS(url); err != nil {
+		return nil, err
 	}
 	conn, err := nats.Connect(url, nats.Name("relay"), nats.NoReconnect(), nats.Timeout(3*time.Second),
 		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}))
@@ -98,7 +118,7 @@ func (b *broker) Publish(ctx context.Context, id int64) error {
 }
 
 // Consume pulls one message at a time. A handler returns nil only after it
-// commits the final outcome, including a permanent failure. Any infrastructure
+// commits the outcome or the retry schedule. Any infrastructure
 // error leaves the message available to this or another worker.
 func (b *broker) Consume(ctx context.Context, handle func(context.Context, int64) error) error {
 	for ctx.Err() == nil {
@@ -120,15 +140,15 @@ func (b *broker) Consume(ctx context.Context, handle func(context.Context, int64
 }
 
 func (b *broker) process(ctx context.Context, msg jetstream.Msg, handle func(context.Context, int64) error) error {
-	id, err := strconv.ParseInt(string(msg.Data()), 10, 64)
-	if err != nil || id < 1 {
+	id, ok := jobID(msg.Data())
+	if !ok {
 		return msg.Term()
 	}
 	if ctx.Err() != nil {
 		return msg.NakWithDelay(retryDelay)
 	}
 	work, stop := context.WithTimeout(ctx, 150*time.Second)
-	err = handle(work, id)
+	err := handle(work, id)
 	stop()
 	if err != nil {
 		return msg.NakWithDelay(retryDelay)

@@ -68,7 +68,15 @@ var settings = map[string]string{
 	"SPEECH_VOICE_RU":          "Russian voice ID",
 	"SPEECH_VOICE_EN":          "English voice ID",
 	"ELEVENLABS_API_KEY":       "ElevenLabs API key",
+	"QUEUE_DRIVER":             "postgres, nats (default with NATS_URL) or kafka",
 	"NATS_URL":                 "NATS JetStream URL for editorial jobs",
+	"KAFKA_BROKERS":            "comma-separated Kafka host:port addresses",
+	"KAFKA_TOPIC":              "dedicated Kafka topic",
+	"KAFKA_CONSUMER_GROUP":     "dedicated Kafka consumer group",
+	"KAFKA_TLS_CA_FILE":        "additional trusted Kafka CA certificates (PEM)",
+	"KAFKA_SASL_MECHANISM":     "SCRAM-SHA-256 or SCRAM-SHA-512",
+	"KAFKA_SASL_USERNAME":      "Kafka SCRAM username",
+	"KAFKA_SASL_PASSWORD_FILE": "path to the Kafka SCRAM password",
 	"RELAY_PROCESS":            "all, web or worker",
 	"BRAND_NAME":               "instance display name",
 	"BRAND_THEME":              "local YAML file with light and dark palettes and optional fonts",
@@ -154,6 +162,15 @@ func ParseStartup(args []string, lookup func(string) (string, bool), output io.W
 			return opt, fmt.Errorf("%s must be true or false", key)
 		}
 	}
+	if _, explicit := values["QUEUE_DRIVER"]; !explicit {
+		if values["KAFKA_BROKERS"] != "" {
+			return opt, errors.New("KAFKA_BROKERS requires explicit QUEUE_DRIVER=kafka")
+		}
+		values["QUEUE_DRIVER"] = "postgres"
+		if values["NATS_URL"] != "" {
+			values["QUEUE_DRIVER"] = "nats"
+		}
+	}
 	cfg, err := resolveConfig(func(key string) string { return values[key] })
 	if err != nil {
 		return opt, err
@@ -200,6 +217,18 @@ func readSettings(path string, values map[string]string) error {
 			return fmt.Errorf("config line %d: duplicate %s", k.Line, key)
 		}
 		switch {
+		case key == "KAFKA_BROKERS":
+			if v.Kind != yaml.SequenceNode {
+				return fmt.Errorf("config line %d: KAFKA_BROKERS must be a list", v.Line)
+			}
+			var brokers []string
+			for _, entry := range v.Content {
+				if entry.Tag != "!!str" || entry.Value == "" || strings.Contains(entry.Value, ",") {
+					return fmt.Errorf("config line %d: expected one Kafka host:port", entry.Line)
+				}
+				brokers = append(brokers, entry.Value)
+			}
+			values[key] = strings.Join(brokers, ",")
 		case key == "GIT_CONNECTIONS" && v.Kind == yaml.SequenceNode:
 			// Use the same strict JSON decoder as CLI/env, including nested keys.
 			var entries []map[string]any

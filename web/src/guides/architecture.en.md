@@ -29,7 +29,7 @@ Downloading Markdown requires access to the file at the saved SHA. The MCP tool 
 
 ## Where translation and audio fit
 
-You can [enable each feature independently](https://github.com/karma-git/stackbyline/blob/main/docs/jobs.md). NATS JetStream queues background jobs. The author reviews the English translation before publishing and can request narration for a specific version. When a reader presses play, the audio file is already there. A failed generation job leaves the original article available.
+You can [enable each feature independently](https://github.com/karma-git/stackbyline/blob/main/docs/jobs.md). PostgreSQL stores job state. Workers can read pending jobs directly or receive their IDs through NATS JetStream or Kafka. The author reviews the English translation before publishing and can request narration for a specific version. When a reader presses play, the audio file is already there. A failed generation job leaves the original article available.
 
 ## How an editor finds the article
 

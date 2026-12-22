@@ -4,6 +4,7 @@
   "properties": {
     "configMap": { "type": "string" },
     "themeConfigMap": { "type": "string" },
+    "kafkaSecret": { "type": "string" },
     "args": {
       "type": "array",
       "items": { "type": "string", "not": { "pattern": "^--?demo(=true)?$" } }

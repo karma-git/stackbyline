@@ -57,7 +57,7 @@ func main() {
 		app.RunJobs(ctx, cfg, pool)
 		return
 	}
-	if cfg.NATS != "" && cfg.Process != "web" {
+	if cfg.JobsEnabled() && cfg.Process != "web" {
 		done := make(chan struct{})
 		go func() { defer close(done); app.RunJobs(ctx, cfg, pool) }()
 		defer func() { cancel(); <-done }()
