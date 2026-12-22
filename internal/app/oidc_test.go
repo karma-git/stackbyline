@@ -40,7 +40,20 @@ func checkLogin(t *testing.T, public, okta bool) {
 	idp := httptest.NewServer(router)
 	defer idp.Close()
 	router.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, object{"issuer": idp.URL, "authorization_endpoint": idp.URL + "/authorize", "token_endpoint": idp.URL + "/token", "jwks_uri": idp.URL + "/keys"})
+		reply(w, object{"issuer": idp.URL, "authorization_endpoint": idp.URL + "/authorize", "token_endpoint": idp.URL + "/token", "jwks_uri": idp.URL + "/keys", "userinfo_endpoint": idp.URL + "/userinfo"})
+	})
+	router.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		sub := "42"
+		switch r.Header.Get("Authorization") {
+		case "Bearer git-info":
+		case "Bearer git-other-info":
+			sub = "43"
+		default:
+			t.Error("unexpected profile lookup")
+			w.WriteHeader(403)
+			return
+		}
+		reply(w, object{"sub": sub, "preferred_username": "sso-login", "email": "sso@example.org", "email_verified": true})
 	})
 	router.HandleFunc("/keys", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
@@ -58,7 +71,19 @@ func checkLogin(t *testing.T, public, okta bool) {
 			return
 		}
 		claims := object{"iss": idp.URL, "sub": "42", "aud": "relay", "exp": time.Now().Add(time.Hour).Unix(), "name": "Real Name", "email": "private@example.org", "nonce": q.Get("nonce"), "groups": []string{"team"}}
+		access := "test"
 		switch code {
+		case "git-info", "git-other-info":
+			delete(claims, "email")
+			access = code
+		case "git-verified", "git-unknown", "git-unverified":
+			claims["preferred_username"] = "engineer"
+			claims["email_verified"] = code != "git-unverified"
+			claims["commit_email"] = "alias@example.org"
+			claims["commit_email_verified"] = code != "git-unverified"
+			if code == "git-unknown" {
+				claims["sub"] = "unlinked"
+			}
 		case "new-while-paused":
 			claims["sub"] = "99"
 		case "wrong-nonce":
@@ -74,7 +99,7 @@ func checkLogin(t *testing.T, public, okta bool) {
 		if e != nil {
 			t.Error(e)
 		}
-		reply(w, object{"id_token": signed, "access_token": "test", "token_type": "Bearer"})
+		reply(w, object{"id_token": signed, "access_token": access, "token_type": "Bearer"})
 	})
 	cfg := Config{Public: public, Media: t.TempDir(), Origin: "https://community.example", DefaultRole: "author"}
 	if !public {
@@ -116,6 +141,9 @@ func checkLogin(t *testing.T, public, okta bool) {
 			t.Fatal(e)
 		}
 		query := target.Query()
+		if strings.Contains(query.Get("scope"), "email") {
+			t.Fatal("normal login requested email")
+		}
 		if query.Get("redirect_uri") != cfg.Origin+prefix+"/callback" {
 			t.Fatal(query)
 		}
@@ -206,6 +234,69 @@ func checkLogin(t *testing.T, public, okta bool) {
 				}
 			}
 		}
+	}
+	if !public {
+		dest := stubMirror(t, confirmMirror)
+		dest.IdentityIssuer = idp.URL
+		cfg.git = &gitPublishing{mirrors: map[string]*mirrorConnection{mirrorTarget(dest.Config): dest}}
+		browser.h, err = New(t.Context(), cfg, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client{browser.h, nil}.call(t, "GET", prefix+"/login?intent=git", nil, 403)
+		connect := func(code string, status int) {
+			t.Helper()
+			login := browser.send("GET", prefix+"/login?intent=git", nil).Result()
+			location, err := login.Location()
+			if err != nil {
+				t.Fatal(err)
+			}
+			query := location.Query()
+			if query.Get("scope") != "openid profile groups email" {
+				t.Fatal(query)
+			}
+			requests.Store(code, query)
+			callback := prefix + "/callback?state=" + query.Get("state") + "&code=" + code
+			run := func(session bool) *httptest.ResponseRecorder {
+				req := httptest.NewRequest("GET", callback, nil)
+				req.AddCookie(login.Cookies()[0])
+				if session {
+					req.AddCookie(browser.cookie)
+				}
+				rec := httptest.NewRecorder()
+				browser.h.ServeHTTP(rec, req)
+				return rec
+			}
+			if run(false).Code != 403 {
+				t.Fatal("unbound Git callback")
+			}
+			resp := run(true)
+			if resp.Code != status || status == 303 && resp.Header().Get("Location") != "/git-imports?view=mirrors" {
+				t.Fatal(resp.Code, resp.Body)
+			}
+			if run(true).Code != 403 {
+				t.Fatal("Git callback replayed")
+			}
+		}
+		connect("git-unknown", 403)
+		connect("git-other-info", 403)
+		connect("git-info", 303)
+		suggested := browser.call(t, "GET", profilesURL, nil, 200)
+		for _, want := range []string{"sso@example.org", "sso-login", `"email":""`} {
+			mustContain(t, suggested, want, true)
+		}
+		connect("git-verified", 303)
+		raw := browser.call(t, "GET", profilesURL, nil, 200)
+		for _, want := range []string{"private@example.org", "alias@example.org", "engineer", `"email":""`, prefix + "/login?intent=git"} {
+			mustContain(t, raw, want, true)
+		}
+		browser.call(t, "PUT", profilesURL, object{"issuer": idp.URL, "login": "engineer", "email": "alias@example.org"}, 200)
+		for _, path := range []string{mirrorsURL, "/api/people", "/api/me"} {
+			mustContain(t, browser.call(t, "GET", path, nil, 200), "@example.org", false)
+		}
+		connect("git-unverified", 303)
+		mustContain(t, browser.call(t, "GET", profilesURL, nil, 200), "@example.org", false)
+		browser.call(t, "PUT", profilesURL, object{"issuer": idp.URL, "login": "engineer", "email": "alias@example.org"}, 422)
 	}
 }
 

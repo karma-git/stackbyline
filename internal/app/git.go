@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,18 +24,15 @@ type gitConnection struct {
 
 type gitPublishing struct {
 	connections map[string]*gitConnection
+	mirrors     map[string]*mirrorConnection // keyed by the complete, immutable destination
 }
 
 func (c *Config) loadGit(raw string) error {
-	var entries []gitpublish.Config
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&entries); errors.Is(err, gitpublish.ErrGitLabURL) {
+	entries, err := gitpublish.DecodeConnections(raw)
+	if err != nil {
 		return err
-	} else if err != nil || dec.Decode(new(any)) != io.EOF {
-		return errors.New("invalid GIT_CONNECTIONS")
 	}
-	g := &gitPublishing{connections: map[string]*gitConnection{}}
+	g := &gitPublishing{mirrors: map[string]*mirrorConnection{}}
 	for _, cfg := range entries {
 		if cfg.Validation != "" && cfg.Validation != articlecheck.Version {
 			return errors.New("unknown Git article validation version")
@@ -44,24 +40,40 @@ func (c *Config) loadGit(raw string) error {
 		if cfg.Disabled {
 			continue
 		}
-		if g.connections[cfg.ID] != nil {
-			return errors.New("duplicate Git connection ID")
+		if cfg.Mode == "mirror" {
+			client, err := gitpublish.NewMirror(cfg, http.DefaultTransport)
+			if err != nil {
+				return err
+			}
+			g.mirrors[mirrorTarget(cfg)] = &mirrorConnection{cfg, client}
+			continue
 		}
 		provider, err := gitpublish.New(cfg)
 		if err != nil {
 			return err
 		}
+		if g.connections == nil {
+			g.connections = map[string]*gitConnection{}
+		}
 		g.connections[cfg.ID] = &gitConnection{cfg, provider}
-	}
-	if len(g.connections) == 0 {
-		return errors.New("ENABLE_GIT requires an active connection in GIT_CONNECTIONS")
 	}
 	if c.Demo {
 		return errors.New("Git publishing is disabled in passwordless demo mode")
 	}
+	if len(entries) == 0 {
+		return errors.New("ENABLE_GIT requires connections in GIT_CONNECTIONS")
+	}
+	if len(g.connections)+len(g.mirrors) == 0 {
+		// All configured destinations are paused.
+		c.git = nil
+		return nil
+	}
 	c.git = g
 	return nil
 }
+
+func (c Config) importsEnabled() bool { return c.git != nil && c.git.connections != nil }
+func (c Config) mirrorsEnabled() bool { return c.git != nil && len(c.git.mirrors) > 0 }
 
 type gitRef struct {
 	ID         string `json:"id"`

@@ -79,6 +79,132 @@ paths:
         '403': {description: Administrator access required}
         '502': {description: Could not verify the merge}
         '503': {$ref: '#/components/responses/GitResults'}
+  /api/git/profiles:
+    get:
+      tags: [Git mirrors]
+      summary: Read your own verified Git address choices
+      description: Follow connect in the same browser to request profile and email from the linked SSO issuer. Signing in does not select an address.
+      responses:
+        '200':
+          description: Private profiles for linked mirror issuers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [issuer, connect, login, preferred_login, verified_emails, email]
+                  properties:
+                    issuer: {type: string, format: uri}
+                    connect: {type: string, description: Relative sign-in URL when the provider is available}
+                    login: {type: string}
+                    preferred_login: {type: string}
+                    verified_emails: {type: array, items: {type: string, format: email}}
+                    email: {type: string, description: Empty until explicitly selected}
+        '403': {description: Author or administrator session required}
+    put:
+      tags: [Git mirrors]
+      summary: Choose a login and consent to publishing a verified address in Git history
+      description: Send an empty email to pause publication. Changing login leaves existing file paths unchanged.
+      parameters:
+      - $ref: '#/components/parameters/Community'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [issuer, email]
+              properties:
+                issuer: {type: string, format: uri}
+                login: {type: string, maxLength: 64, description: Required when selecting an address}
+                email: {type: string}
+      responses:
+        '200': {description: Profile updated}
+        '403': {description: Author or administrator session required}
+        '409': {description: Login already reserved}
+        '422': {description: Invalid Git identity or address not verified}
+  /api/git/mirrors:
+    get:
+      tags: [Git mirrors]
+      summary: List your mirror events or all events for administrators
+      description: Only active destinations are included. Results contain no article bodies, email addresses or raw provider errors.
+      parameters:
+      - {name: before, in: query, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: Up to 50 jobs, newest first. Use a nonzero before for the next page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections, before, items]
+                properties:
+                  connections: {type: array, items: {type: string}}
+                  before: {type: integer, format: int64, minimum: 0}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer, format: int64}
+                        connection: {type: string}
+                        slug: {type: string}
+                        version: {type: integer}
+                        path: {type: string, nullable: true}
+                        operation: {type: string, enum: [Publish, Update, Archive, Unpublish]}
+                        event: {type: integer, format: int64}
+                        state: {type: string, enum: [queued, running, waiting, needs_identity, ready, failed, cancelled]}
+                        attempts: {type: integer}
+                        error: {type: string}
+                        queued_at: {type: string, format: date-time}
+                        next_attempt_at: {type: string, format: date-time, nullable: true}
+                        sha: {type: string, nullable: true, description: Commit SHA or observed branch tip for a no-op}
+        '400': {description: Invalid cursor}
+        '403': {description: Author or administrator session required}
+  /api/admin/mirrors/{id}/retry:
+    post:
+      tags: [Git mirrors]
+      summary: Requeue a failed mirror job without republishing the article
+      parameters:
+      - $ref: '#/components/parameters/Community'
+      - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {description: Same event queued again}
+        '403': {description: Administrator session required}
+        '409': {description: Job no longer eligible for retry}
+  /api/admin/mirrors/{connection}/reconcile:
+    parameters:
+    - {name: connection, in: path, required: true, schema: {type: string}}
+    - {name: after, in: query, schema: {type: integer, format: int64, minimum: 1}}
+    get:
+      tags: [Git mirrors]
+      summary: Preview one batch of published originals and known removals
+      description: No GitLab requests or writes. The worker compares remote files after confirmation.
+      responses:
+        '200': {$ref: '#/components/responses/MirrorBatch'}
+        '403': {description: Administrator session required}
+        '404': {description: Mirror unavailable}
+    post:
+      tags: [Git mirrors]
+      summary: Queue the reviewed batch of up to 50 articles
+      description: Use the same connection and query cursor as the preview. Fetch the next batch with the returned nonzero after value.
+      parameters:
+      - $ref: '#/components/parameters/Community'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [preview]
+              properties:
+                preview: {type: string}
+      responses:
+        '200': {$ref: '#/components/responses/MirrorBatch'}
+        '403': {description: Administrator session required}
+        '404': {description: Mirror unavailable}
+        '409': {description: Changed batch. Preview again.}
   /privacy:
     get:
       tags: [Account]
@@ -128,6 +254,7 @@ paths:
                       comments: {type: boolean}
                       endorsements: {type: boolean}
                       git: {type: boolean}
+                      git_mirror: {type: boolean, description: GitLab mirrors enabled for authors and administrators}
                       reader: {type: boolean}
                       public_read: {type: boolean}
                       cloudflare_tunnel: {type: boolean}
@@ -1246,6 +1373,30 @@ paths:
                 $ref: '#/components/schemas/Error'
 components:
   responses:
+    MirrorBatch:
+      x-feature: git_mirror
+      description: Local candidates for one destination. Zero after means the last page.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, preview, after, queued]
+            properties:
+              preview: {type: string}
+              after: {type: integer, format: int64}
+              queued: {type: boolean}
+              items:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer, format: int64}
+                    slug: {type: string}
+                    version: {type: integer}
+                    actor: {type: integer, format: int64}
+                    event: {type: integer, format: int64}
+                    operation: {type: string, enum: [Publish, Update, Archive, Unpublish]}
+                    path: {type: string}
     GitResults:
       x-feature: git
       description: Per-file outcome. Retry on HTTP 503. Successful files are idempotent.

@@ -86,6 +86,8 @@ func (s *server) executeJob(parent context.Context, c claim) error {
 	var result jobResult
 	var err error
 	switch c.Kind {
+	case "mirror":
+		result, err = s.mirrorJob(work, c)
 	case "speech":
 		result, err = s.synthesize(work, c.id, c.job)
 	case "translation":

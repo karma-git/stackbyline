@@ -140,10 +140,18 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 	if err := s.bind(ctx); err != nil {
 		return nil, err
 	}
-	if c.git != nil {
+	if c.importsEnabled() {
 		mux.HandleFunc("POST /hooks/git/{connection}", s.gitHook)
 		mux.HandleFunc("GET /api/git/imports", s.handle(s.gitHistory, true))
 		mux.HandleFunc("POST /api/admin/git/{connection}/retry/{number}", s.handle(s.gitRetry, true))
+	}
+	if c.mirrorsEnabled() {
+		mux.HandleFunc("GET /api/git/profiles", s.handle(s.gitProfiles, true))
+		mux.HandleFunc("PUT /api/git/profiles", s.handle(s.saveGitProfile, true))
+		mux.HandleFunc("GET /api/git/mirrors", s.handle(s.mirrorHistory, true))
+		mux.HandleFunc("POST /api/admin/mirrors/{id}/retry", s.handle(s.retryMirror, true))
+		mux.HandleFunc("GET /api/admin/mirrors/{connection}/reconcile", s.handle(s.reconcileMirrors, true))
+		mux.HandleFunc("POST /api/admin/mirrors/{connection}/reconcile", s.handle(s.reconcileMirrors, true))
 	}
 	s.brand = registerBrand(mux, c.Brand)
 	if c.MCP {
