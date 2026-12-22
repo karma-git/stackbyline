@@ -12,6 +12,7 @@ export type Session = {
     public_read: boolean;
     ranking: boolean;
     translation: boolean;
+    translation_generation?: boolean;
     speech: boolean;
     gravatar: boolean;
     social: boolean;
@@ -41,25 +42,39 @@ export type Skill = {
   endorsed?: boolean;
 };
 export type Topic = { tag: string; articles: number; following?: boolean };
+export type Language = "ru" | "en";
+export const languageName = { ru: "Russian", en: "English" };
+export const languageLabel = { ru: "Русский", en: "English" };
 export type Doc = {
+  language?: Language;
   title: string;
   description: string;
   tags: string[];
   related?: { repository: string; path: string; symbol?: string }[];
   body: string;
 };
-export function exportMarkdown(doc: Doc) {
+export function exportMarkdown(doc: Doc | Article) {
   const metadata = [
     "title: " + JSON.stringify(doc.title),
     "description: " + JSON.stringify(doc.description),
     "tags: " + JSON.stringify(doc.tags),
   ];
+  if (doc.language && doc.language !== "und")
+    metadata.push("language: " + doc.language);
   if (doc.related?.length)
     metadata.push("related: " + JSON.stringify(doc.related));
   return "---\n" + metadata.join("\n") + "\n---\n" + doc.body;
 }
 export type ArticleText = Pick<Doc, "title" | "description"> & { html: string };
-export type Article = Doc & {
+export type Article = Omit<Doc, "language"> & {
+  language?: Language | "und";
+  source_language?: Language | "und";
+  translation?: ArticleText & {
+    language: Language;
+    version: number;
+    stale: boolean;
+  };
+  stale?: boolean;
   showcasePath?: string;
   git?: boolean;
   english?: ArticleText & { version: number; stale: boolean };

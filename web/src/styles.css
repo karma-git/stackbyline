@@ -691,6 +691,7 @@ nav .browse {
 .speech b svg {
   color: var(--link);
 }
+.language-choice,
 .speech select {
   border: 1px solid var(--line);
   border-radius: 8px;

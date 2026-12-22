@@ -265,6 +265,7 @@ function Account() {
 function Nav({ topics }: { topics: Topic[] }) {
   const { user, features } = useSession();
   const { demo, public_read: visible, translation } = features;
+  const lang = new URLSearchParams(useLocation().search).get("lang");
   const nav = [
     ["/", "Home", House],
     ["/topics", "Topics", Hash],
@@ -313,7 +314,15 @@ function Nav({ topics }: { topics: Topic[] }) {
             "Local demo"
           )
         ) : visible ? (
-          <a href="/feed.xml">Public RSS</a>
+          <a
+            href={
+              translation && (lang === "ru" || lang === "en")
+                ? "/feed.xml?lang=" + lang
+                : "/feed.xml"
+            }
+          >
+            Public RSS
+          </a>
         ) : (
           "Private community"
         )}
@@ -370,7 +379,14 @@ function Header({ topics }: { topics: Topic[] }) {
           onSubmit={(e) => {
             e.preventDefault();
             const q = input.current?.value.trim();
-            navigate(q ? "/search?q=" + encodeURIComponent(q) : "/");
+            const lang = new URLSearchParams(search).get("lang");
+            const target = new URLSearchParams();
+            if (q) target.set("q", q);
+            if (lang === "ru" || lang === "en") target.set("lang", lang);
+            navigate({
+              pathname: q ? "/search" : "/",
+              search: target.toString(),
+            });
             input.current?.blur();
           }}
         >
@@ -438,8 +454,12 @@ function Right({ topics }: { topics: Topic[] }) {
 function Feed({ topics }: { topics: Topic[] }) {
   const { pathname } = useLocation();
   const { tag } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("lang");
   const { features } = useSession();
+  const languages = features.translation && pathname !== "/drafts";
+  const lang =
+    languages && (requested === "ru" || requested === "en") ? requested : "";
   const view = (features.social && params.get("view")) || "latest";
   const q = params.get("q") || "";
   const home = pathname === "/";
@@ -462,8 +482,26 @@ function Feed({ topics }: { topics: Topic[] }) {
   ] as const;
   return (
     <>
-      <div className="heading">
+      <div className="heading flex-wrap">
         <h1>{title}</h1>
+        {languages && (
+          <select
+            className="language-choice ml-auto text-sm"
+            aria-label="Preferred article language"
+            value={lang}
+            onChange={(e) => {
+              const next = new URLSearchParams(params);
+              if (e.target.value) next.set("lang", e.target.value);
+              else next.delete("lang");
+              next.delete("offset");
+              setParams(next);
+            }}
+          >
+            <option value="">Originals</option>
+            <option value="ru">Русский</option>
+            <option value="en">English</option>
+          </select>
+        )}
         {tag && <Follow tag={tag} active={!!item?.following} />}
       </div>
       {home && features.social && (
@@ -472,7 +510,7 @@ function Feed({ topics }: { topics: Topic[] }) {
             <Link
               className={view === v ? "selected" : ""}
               key={v}
-              to={"/?view=" + v}
+              to={"/?view=" + v + (lang ? "&lang=" + lang : "")}
             >
               <Icon />
               {name}
@@ -503,6 +541,7 @@ function Feed({ topics }: { topics: Topic[] }) {
       <Articles
         query={new URLSearchParams({
           view: home ? view : pathname.slice(1),
+          ...(lang ? { lang } : {}),
           tag: tag || "",
           q,
         }).toString()}
