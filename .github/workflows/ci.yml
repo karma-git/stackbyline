@@ -85,6 +85,16 @@ jobs:
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/readyz
           npm --prefix web test
           (cd web && node fixtures/showcase.mjs)
+      - name: Manual translation without a model
+        env:
+          TEST_MANUAL_TRANSLATION: "1"
+          TEST_ORIGIN: http://127.0.0.1:35496
+        run: |
+          DATABASE_URL="$TEST_DATABASE_URL" bin/server --demo --enable-manual-translation --base-url="$TEST_ORIGIN" --listen=127.0.0.1:35496 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$TEST_ORIGIN/readyz"
+          npm --prefix web test -- translation.spec.ts
       - name: Minimal browser profile
         env:
           TEST_MINIMAL: "1"

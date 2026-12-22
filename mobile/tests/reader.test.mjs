@@ -111,8 +111,7 @@ test("server requests stay on the selected origin, use Read and reject mismatche
       calls.push(url);
       if (url.endsWith(audio)) return new Response("ID3voice");
       if (url.endsWith("one")) return Response.json({ ...post, html: "<p>Text</p>" });
-      if (url.endsWith("?offset=1"))
-        return Response.json({ ...page, items: [post, { ...post, id: "two" }] });
+      if (url.endsWith("?offset=1")) return Response.json({ ...page, items: [post, { ...post, id: "two" }] });
       return Response.json({ ...page, items: [post], next: 1 });
     },
     "a".repeat(64),
@@ -230,4 +229,51 @@ test("Markdown tables and code use native elements without active HTML", () => {
   for (const link of ["javascript:alert()", "file:///a", "data:text/html,test", "https://a@b.test/"])
     assert.equal(linkURL(link, demo.url), undefined);
   assert.equal(linkURL("#/about/ru", first.link), "https://stackbyline.andrewhorbach.com/#/about/ru");
+});
+
+test("language preference and switching keep each published version with its own text and audio", async () => {
+  const original = {
+    ...item,
+    source_language: "en",
+    language: "en",
+    translation_language: "ru",
+    audio: { url: "/audio/" + "a".repeat(64), language: "en" },
+  };
+  const translated = {
+    ...original,
+    language: "ru",
+    revision: "1-ru-15",
+    title: "Статья",
+    audio: { url: "/audio/" + "b".repeat(64), language: "ru" },
+  };
+  const calls = [];
+  const client = new ReaderClient(
+    server,
+    async (url) => {
+      calls.push(url);
+      const data = url.endsWith("lang=ru") ? translated : original;
+      return Response.json(
+        url.includes("/one?") ? { ...data, html: "<p>" + data.title + "</p>" } : { ...page, items: [data] },
+      );
+    },
+    "a".repeat(64),
+  );
+  const feed = await client.page(20, "ru");
+  const ru = await client.article(feed.items[0]);
+  const en = await client.article(ru, "en");
+  assert.deepEqual(calls, [
+    server.url + "?offset=20&lang=ru",
+    server.url + "/one?lang=ru",
+    server.url + "/one?lang=en",
+  ]);
+  assert.equal(ru.html, "<p>Статья</p>");
+  assert.equal(ru.link, "https://stack.example.org/article/one?lang=ru");
+  assert.equal(en.html, "<p>Test</p>");
+  assert.equal(en.link, "https://stack.example.org/article/one");
+  assert.equal(sameTrack(ru, en), false);
+  assert.equal(ru.audio.language, "ru");
+  assert.equal(en.audio.language, "en");
+  assert.throws(() => parseArticle({ ...translated, audio: original.audio }, server));
+  assert.throws(() => parseArticle({ ...translated, stale: true }, server));
+  assert.equal(parseArticle({ ...translated, stale: true, audio: undefined }, server).stale, true);
 });

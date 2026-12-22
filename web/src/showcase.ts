@@ -23,6 +23,10 @@ function documentFrom(text: string): Doc {
     : {};
   return {
     title: String(fields?.title ?? ""),
+    language:
+      fields?.language === "ru" || fields?.language === "en"
+        ? fields.language
+        : undefined,
     description: String(fields?.description ?? ""),
     tags: Array.isArray(fields?.tags) ? fields.tags.map(String) : [],
     related: Array.isArray(fields?.related)
@@ -407,6 +411,7 @@ export async function request(path: string, method: string, body: unknown) {
   const next = Date.now();
   const article: Article = {
     title: input.title ?? "",
+    language: input.language,
     description: input.description ?? "",
     tags: input.tags ?? [],
     related: input.related,

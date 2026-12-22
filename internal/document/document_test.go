@@ -47,3 +47,10 @@ func TestImport(t *testing.T) {
 		t.Fatal(d, e)
 	}
 }
+
+func TestTranslationHeadingLinks(t *testing.T) {
+	html, err := RenderTranslation("## Setup\n\n## Setup\n\n[link](#setup-1)", "## Начало\n\n## Начало\n\n[ссылка](#setup-1)")
+	if err != nil || !strings.Contains(html, `id="setup"`) || !strings.Contains(html, `id="setup-1"`) || !strings.Contains(html, `href="#setup-1"`) {
+		t.Fatal(html, err)
+	}
+}

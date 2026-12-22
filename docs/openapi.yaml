@@ -260,7 +260,9 @@ paths:
                       cloudflare_tunnel: {type: boolean}
                       mcp: {type: boolean}
                       speech: {type: boolean}
-                      translation: {type: boolean}
+                      translation: {type: boolean, description: Reading and author review are available}
+                      translation_generation: {type: boolean, description: Model generation is enabled}
+                      manual_translation: {type: boolean, description: Translation uploads are enabled}
                       ranking: {type: boolean}
                       oidc: {type: boolean}
                       okta: {type: boolean}
@@ -443,6 +445,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /feed.xml:
+    get:
+      tags: [Articles]
+      security: []
+      summary: Public RSS feed of up to 20 articles
+      parameters:
+      - $ref: '#/components/parameters/PreferredLanguage'
+      - {name: q, in: query, schema: {type: string}}
+      - {name: offset, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Each link opens the language of the selected result
+          content:
+            application/rss+xml:
+              schema: {type: string}
+        '400': {description: Invalid language or query}
   /api/reader:
     get:
       tags: [Reader]
@@ -450,6 +468,7 @@ paths:
       description: Returns at most 20 summaries in reverse publication order. Guest access requires public mode. Only Read bearer tokens are accepted.
       security: [{session: []}, {token: []}, {}]
       parameters:
+      - $ref: '#/components/parameters/PreferredLanguage'
       - {name: offset, in: query, schema: {type: integer, minimum: 0, maximum: 100000}}
       responses:
         '200':
@@ -476,10 +495,11 @@ paths:
       description: Guest access requires public mode. Only Read bearer tokens are accepted. Git originals are served from the publication snapshot.
       security: [{session: []}, {token: []}, {}]
       parameters:
+      - $ref: '#/components/parameters/PreferredLanguage'
       - {name: slug, in: path, required: true, schema: {type: string}}
       responses:
         '200':
-          description: Published article with optional narration
+          description: Published article with optional narration in the selected language
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ReaderArticle'}
@@ -491,11 +511,12 @@ paths:
     get:
       tags: [Articles]
       summary: Feed ordered by recency or relevance, 20 per page
-      description: To find articles about code, supply repository and path together. An optional symbol narrows the match. All three are case-sensitive and must occur in the same related entry.
+      description: Search checks the original and the approved translation. Each article appears once in a matching language. To find articles about code, supply repository and path together. An optional symbol narrows the match. All three are case-sensitive and must occur in the same related entry.
       security:
       - session: []
       - token: []
       parameters:
+      - $ref: '#/components/parameters/PreferredLanguage'
       - name: q
         in: query
         required: false
@@ -650,9 +671,9 @@ paths:
   /api/translations:
     get:
       tags: [Translation and audio]
-      summary: List own current translation jobs awaiting review, completion or retry
+      summary: List own translation drafts and jobs awaiting review, completion or retry
       responses:
-        '200': {description: 'Array of slug, title, version and state'}
+        '200': {description: 'Array of slug, title, version, target language and state'}
   /api/jobs/metrics:
     get:
       tags: [Translation and audio]
@@ -679,14 +700,61 @@ paths:
     - {name: slug, in: path, required: true, schema: {type: string}}
     get:
       tags: [Translation and audio]
-      summary: Author preview with version, state, source, english and error
+      summary: Preview the latest candidate as the author or read the original for translation
+      description: The author can review with a session, Draft or Publish token. With source=1 all signed-in readers can fetch a published original and only the owner can read a working copy. A Git source requires access to the pinned file.
+      security: [{session: []}, {token: []}]
+      parameters:
+      - {name: source, in: query, schema: {type: integer, enum: [1]}}
       responses:
-        '200': {description: Latest saved source and matching draft if ready}
+        '200':
+          description: Review with the latest candidate, or the original Markdown document for source=1
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/TranslationReview'
+                - $ref: '#/components/schemas/TranslationSource'
+        '403': {description: Insufficient role or scope}
+        '404': {description: No visible article or review}
+        '503': {description: Git source unavailable}
+    put:
+      tags: [Translation and audio]
+      summary: Save a translation draft for author review without calling a model
+      description: The author can use a session, Draft or Publish token. Administrators may submit translations of other published articles with a session or Publish token. A pending private revision blocks administrator uploads. Repeating the latest text reuses its ID. A new draft cancels pending generation for that revision and preserves the previous public text.
+      security: [{session: []}, {token: []}]
+      parameters:
+      - $ref: '#/components/parameters/Community'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TranslationDraft'}
+      responses:
+        '200':
+          description: Saved candidate and author review URL
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slug, version, language, draft_id, status, review_url]
+                properties:
+                  slug: {type: string}
+                  version: {type: integer}
+                  language: {$ref: '#/components/schemas/ArticleLanguage'}
+                  draft_id: {type: integer, format: int64}
+                  status: {type: string, enum: [ready, published]}
+                  review_url: {type: string, format: uri}
+        '400': {description: Invalid request}
+        '403': {description: Insufficient role or scope}
+        '404': {description: No visible article}
+        '409': {description: Stale version or protected working copy}
+        '422': {description: Invalid language, size, Markdown structure, code or link destinations}
+        '503': {description: Git source unavailable}
     post:
       tags: [Translation and audio]
       parameters:
       - $ref: '#/components/parameters/Community'
-      summary: Enqueue or retry RU to EN translation as the author
+      summary: Enqueue or retry RU to EN or EN to RU generation as the author in a web session
       requestBody:
         $ref: '#/components/requestBodies/Revision'
       responses:
@@ -699,9 +767,19 @@ paths:
       tags: [Translation and audio]
       parameters:
       - $ref: '#/components/parameters/Community'
-      summary: Publish the reviewed source and English translation as the author
+      summary: Publish the reviewed translation as the author in a web session
+      description: Also publishes a reviewed draft or pending original in the same transaction. Use the draft_id returned by GET. Legacy requests without it work only for a single candidate.
       requestBody:
-        $ref: '#/components/requestBodies/Revision'
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 1}
+                draft_id: {type: integer, format: int64, minimum: 1}
       responses:
         '200': {description: Published}
         '409': {description: Stale or missing translation}
@@ -778,7 +856,7 @@ paths:
     get:
       tags: [Articles]
       summary: Download Markdown and X-Article-Version header
-      description: Exporting a Git original requires access to the file at its published commit.
+      description: Use lang to request a specific published language. A translation exports the approved source version, including when stale. Exporting a Git original requires access to the file at its published commit.
       security:
       - session: []
       - token: []
@@ -791,9 +869,14 @@ paths:
       - name: lang
         in: query
         schema: {$ref: '#/components/schemas/ArticleLanguage'}
+      - {name: edit, in: query, description: Author working copy only, schema: {type: integer, enum: [1]}}
       responses:
+        '404': {description: Article or requested language unavailable}
         '200':
           description: Success
+          headers:
+            X-Article-Version:
+              schema: {type: integer}
           content:
             text/markdown:
               schema:
@@ -1413,6 +1496,11 @@ components:
                 items:
                   $ref: '#/components/schemas/GitFileResult'
   parameters:
+    PreferredLanguage:
+      name: lang
+      in: query
+      description: Prefer this language when available. Without a matching translation the original is returned.
+      schema: {$ref: '#/components/schemas/ArticleLanguage'}
     Community:
       name: X-Community
       in: header
@@ -1420,7 +1508,7 @@ components:
       schema: {type: string, enum: ['1']}
   requestBodies:
     Revision:
-      x-feature: translation
+      x-feature: translation_generation
       required: true
       content:
         application/json:
@@ -1441,13 +1529,77 @@ components:
       scheme: bearer
   schemas:
     ArticleLanguage: {type: string, enum: [ru, en]}
+    TranslationDraft:
+      x-feature: translation
+      type: object
+      additionalProperties: false
+      required: [version, language, title, body_md]
+      properties:
+        version: {type: integer, minimum: 1, description: Current revision of the original}
+        language: {$ref: '#/components/schemas/ArticleLanguage'}
+        title: {type: string, minLength: 1, maxLength: 180}
+        description: {type: string, maxLength: 400}
+        body_md: {type: string, minLength: 1, description: Up to 256 KiB of UTF-8 Markdown matching the structure of the original}
+    TranslationSource:
+      x-feature: translation
+      allOf:
+      - $ref: '#/components/schemas/Document'
+      - type: object
+        required: [slug, version, status, body, source_language]
+        properties:
+          slug: {type: string}
+          version: {type: integer}
+          source_language: {type: string, enum: [ru, en, und]}
+          status: {type: string, enum: [draft, revision, published]}
+    ReviewText:
+      x-feature: translation
+      type: object
+      nullable: true
+      properties:
+        title: {type: string}
+        description: {type: string}
+        html: {type: string}
+        body_md: {type: string, description: Markdown when available locally}
+    TranslationReview:
+      x-feature: translation
+      type: object
+      required: [slug, version, status, state, source, source_language, language, draft_id]
+      properties:
+        slug: {type: string}
+        version: {type: integer}
+        status: {type: string, enum: [draft, revision, published]}
+        state: {type: string, enum: [none, queued, ready, published, failed]}
+        language: {type: string, enum: [ru, en, ''], description: Target language or empty for an undetermined original}
+        source_language: {type: string, enum: [ru, en, und]}
+        draft_id: {type: integer, format: int64, description: ID to send for approval or zero without a candidate}
+        manual: {type: boolean}
+        git: {type: boolean, x-feature: git}
+        error: {type: string}
+        source: {$ref: '#/components/schemas/ReviewText'}
+        translation: {$ref: '#/components/schemas/ReviewText'}
+        english: {$ref: '#/components/schemas/ReviewText'}
+    PublishedTranslation:
+      x-feature: translation
+      type: object
+      nullable: true
+      properties:
+        language: {$ref: '#/components/schemas/ArticleLanguage'}
+        version: {type: integer}
+        stale: {type: boolean}
+        title: {type: string}
+        description: {type: string}
+        html: {type: string}
     ReaderArticle:
       x-feature: reader
       type: object
       required: [id, revision, title, description, author, tags, minutes]
       properties:
         id: {type: string, description: Published article slug}
-        revision: {type: string}
+        revision: {type: string, description: Opaque cache identifier of the selected language and revision}
+        language: {type: string, enum: [ru, en, und]}
+        source_language: {type: string, enum: [ru, en, und]}
+        translation_language: {x-feature: translation, type: string, enum: [ru, en]}
+        stale: {x-feature: translation, type: boolean, description: Selected translation is from an older revision}
         title: {type: string}
         description: {type: string}
         author: {type: string}
@@ -1551,6 +1703,7 @@ components:
     Document:
       type: object
       properties:
+        language: {$ref: '#/components/schemas/ArticleLanguage'}
         related:
           $ref: '#/components/schemas/CodeReferences'
         title:
@@ -1569,6 +1722,7 @@ components:
     Post:
       type: object
       properties:
+        language: {$ref: '#/components/schemas/ArticleLanguage'}
         related:
           $ref: '#/components/schemas/CodeReferences'
         require_draft:
@@ -1602,7 +1756,10 @@ components:
     Summary:
       type: object
       properties:
-        en_match: {type: boolean}
+        language: {type: string, enum: [ru, en, und], description: Language shown in this summary}
+        source_language: {type: string, enum: [ru, en, und]}
+        stale: {type: boolean}
+        en_match: {type: boolean, description: Legacy flag for an English translation match}
         title:
           type: string
           maxLength: 180
@@ -1666,16 +1823,17 @@ components:
           x-feature: git
           type: boolean
           description: Git-backed original. Use export for Markdown and change the source by PR or MR.
+        language: {type: string, enum: [ru, en, und]}
+        source_language: {type: string, enum: [ru, en, und]}
+        translation:
+          x-feature: translation
+          allOf:
+          - $ref: '#/components/schemas/PublishedTranslation'
         english:
           x-feature: translation
-          type: object
-          nullable: true
-          properties:
-            version: {type: integer}
-            stale: {type: boolean}
-            title: {type: string}
-            description: {type: string}
-            html: {type: string}
+          description: Legacy alias for a published English translation
+          allOf:
+          - $ref: '#/components/schemas/PublishedTranslation'
         title:
           type: string
           maxLength: 180

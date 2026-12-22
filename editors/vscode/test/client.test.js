@@ -26,6 +26,16 @@ test("only accepts Stackbyline origins and builds links from slugs", () => {
   };
   assert.equal(articleURL(base, item), base + "/article/pool-42?lang=en");
   assert.equal(articleURL(base, item, true), base + "/edit/pool-42");
+  const russian = { slug: item.slug, language: "ru", source_language: "en" };
+  assert.equal(articleURL(base, russian), base + "/article/pool-42?lang=ru");
+  assert.equal(
+    articleURL(base, { ...russian, source_language: "ru" }),
+    base + "/article/pool-42",
+  );
+  assert.equal(
+    articleURL(base, { ...russian, language: "ru&other=x" }),
+    base + "/article/pool-42",
+  );
   for (const slug of ["", "../token", "//remote.invalid", "a?b", "a%2fb"]) {
     assert.throws(() => articleURL(base, { slug }));
   }

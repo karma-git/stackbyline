@@ -30,6 +30,13 @@ func (localSpeech) Synthesize(ctx context.Context, text, lang, voice string) ([]
 type localEnglish struct{}
 
 func (localEnglish) Translate(_ context.Context, d document.Document) (document.Document, error) {
+	if d.Language == "en" {
+		d.Title = strings.Replace(d.Title, "TestEN", "Перевод", 1)
+		d.Body = strings.Replace(d.Body, "An example with code", "Пример с кодом", 1)
+		d.Language = "ru"
+		return d, nil
+	}
+	d.Language = "en"
 	d.Title = strings.Replace(d.Title, "Статья TestRU", "TestEnglish", 1)
 	d.Body = strings.Replace(d.Body, "Пример с кодом", "An example with code", 1)
 	return d, nil

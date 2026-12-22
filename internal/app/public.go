@@ -70,7 +70,8 @@ var publicHTML string
 var publicPage = template.Must(template.New("public").Parse(publicHTML))
 
 type post struct {
-	English, Stale                  bool
+	Language, Target                string
+	Stale                           bool
 	OriginalURL                     string
 	Title, Description, Author, URL string
 	Published                       time.Time
@@ -83,14 +84,16 @@ func (s *server) published(r *http.Request) ([]post, error) {
 	if slug != "" {
 		q = ""
 	}
-	if len(q) > 256 {
+	lang := r.URL.Query().Get("lang")
+	if !validLanguage(lang) || len(q) > 256 {
 		return nil, bad
 	}
 	rows, err := s.pool.Query(r.Context(), `SELECT a.title,a.description,u.name,a.slug,a.published_at,
  CASE WHEN $1::text<>'' THEN a.git_source END,CASE WHEN $1<>'' THEN a.body_html ELSE '' END,
  coalesce(e.title,''),coalesce(e.description,''),CASE WHEN $1<>'' THEN coalesce(e.body_html,'') ELSE '' END,
- e.version IS NOT NULL, coalesce(e.version<>a.version,false),a.search @@ websearch_to_tsquery('simple',$2)
- FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedEnglish()+` WHERE a.status='published'
+ a.language,coalesce(e.language,''),coalesce(e.version<>a.version,false),a.search @@ websearch_to_tsquery('simple',$2),
+ coalesce(e.search @@ websearch_to_tsquery('simple',$2),false)
+ FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedTranslation()+` WHERE a.status='published'
  AND ($1='' OR a.slug=$1) AND ($2::text='' OR a.search @@ websearch_to_tsquery('simple',$2)
  OR e.search @@ websearch_to_tsquery('simple',$2))
  ORDER BY a.published_at DESC,a.id DESC LIMIT 21 OFFSET $3`, slug, q, publicOffset(r))
@@ -101,17 +104,18 @@ func (s *server) published(r *http.Request) ([]post, error) {
 	var items []post
 	for rows.Next() {
 		var p post
-		var body, key, enTitle, enDesc, enBody string
-		var originalMatch bool
+		var body, key, translatedTitle, translatedDesc, translatedBody string
+		var originalMatch, translatedMatch bool
 		var ref *gitRef
-		if err := rows.Scan(&p.Title, &p.Description, &p.Author, &key, &p.Published, &ref, &body, &enTitle, &enDesc, &enBody, &p.English, &p.Stale, &originalMatch); err != nil {
+		if err := rows.Scan(&p.Title, &p.Description, &p.Author, &key, &p.Published, &ref, &body, &translatedTitle, &translatedDesc, &translatedBody, &p.Language, &p.Target, &p.Stale, &originalMatch, &translatedMatch); err != nil {
 			return nil, err
 		}
 		p.OriginalURL = s.Origin + "/article/" + key
 		p.URL = p.OriginalURL
-		if p.English && ((slug != "" && r.URL.Query().Get("lang") == "en") || (q != "" && !originalMatch)) {
-			p.Title, p.Description, body = enTitle, enDesc, enBody
-			p.URL += "?lang=en"
+		if p.Target != "" && ((lang == p.Target && (q == "" || translatedMatch)) || (q != "" && !originalMatch)) {
+			p.Title, p.Description, body = translatedTitle, translatedDesc, translatedBody
+			p.Language = p.Target
+			p.URL += "?lang=" + p.Language
 		} else if err := s.checkGitHTML(ref, body != ""); err != nil {
 			return nil, err
 		}
@@ -175,7 +179,7 @@ func (s *server) publicView(index []byte) endpoint {
 		if err != nil {
 			return err
 		}
-		model := object{"CanLogin": len(s.logins) > 0, "Privacy": s.PrivacyFile != "", "Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
+		model := object{"Translations": s.translationsEnabled(), "Lang": r.URL.Query().Get("lang"), "CanLogin": len(s.logins) > 0, "Privacy": s.PrivacyFile != "", "Brand": s.brand, "Home": s.Origin, "Title": "Engineering articles", "URL": s.Origin + "/", "Search": r.URL.Query().Get("q")}
 		if r.PathValue("slug") != "" {
 			if len(items) == 0 {
 				return missing
@@ -183,7 +187,7 @@ func (s *server) publicView(index []byte) endpoint {
 			p := items[0]
 			if s.Speech != nil {
 				if tracks, err := s.tracks(r.Context(), r.PathValue("slug"), 0); err == nil && len(tracks) > 0 {
-					if r.URL.Query().Get("lang") == "en" && len(tracks) == 2 {
+					if len(tracks) == 2 && tracks[1].Lang == p.Language {
 						tracks[0], tracks[1] = tracks[1], tracks[0]
 					}
 					model["Tracks"] = tracks
@@ -192,7 +196,7 @@ func (s *server) publicView(index []byte) endpoint {
 			model["Article"], model["Title"], model["URL"], model["Description"] = p, p.Title, p.URL, p.Description
 		} else {
 			if len(items) > 20 {
-				model["Next"] = fmt.Sprintf("/?offset=%d&q=%s", publicOffset(r)+20, url.QueryEscape(r.URL.Query().Get("q")))
+				model["Next"] = fmt.Sprintf("/?offset=%d&q=%s&lang=%s", publicOffset(r)+20, url.QueryEscape(r.URL.Query().Get("q")), url.QueryEscape(r.URL.Query().Get("lang")))
 				items = items[:20]
 			}
 			model["Articles"] = items

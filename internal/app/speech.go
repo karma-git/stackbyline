@@ -16,7 +16,6 @@ import (
 	"github.com/karma-git/stackbyline/internal/document"
 	"github.com/karma-git/stackbyline/internal/speech"
 	"github.com/karma-git/stackbyline/internal/store/db"
-	"github.com/karma-git/stackbyline/internal/translation"
 )
 
 type track struct {
@@ -32,37 +31,43 @@ func (s *server) voiceProfile(lang string) string {
 }
 
 func (s *server) tracks(ctx context.Context, slug string, uid int64) ([]track, error) {
-	var author int64
-	var version int
-	var english bool
-	var source document.Document
-	var gitLang string
-	err := s.pool.QueryRow(ctx, `SELECT a.author_id,a.version,coalesce(a.english_version=a.version,false),a.title,a.body_md,coalesce(a.git_source->>'language','')
- FROM `+s.articleSource()+` a WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&author, &version, &english, &source.Title, &source.Body, &gitLang)
+	rows, err := s.pool.Query(ctx, `SELECT v.lang,a.version,coalesce(j.state,'none'),coalesce(j.error,''),coalesce(t.asset,''),a.author_id
+ FROM `+s.articleSource()+` a `+s.publishedTranslation()+` AND e.version=a.version
+ CROSS JOIN LATERAL (VALUES (a.language,NULL::bigint),(e.language,e.id)) v(lang,candidate)
+ LEFT JOIN editorial_jobs j ON j.article_id=a.id AND j.version=a.version AND j.kind='speech'
+ AND j.lang=v.lang AND j.translation_id IS NOT DISTINCT FROM v.candidate
+ AND j.profile=CASE v.lang WHEN 'ru' THEN $2::text ELSE $3::text END
+ LEFT JOIN speech_tracks t ON t.job_id=j.id
+ WHERE a.status='published' AND a.slug=$1 AND v.lang IS NOT NULL
+ ORDER BY v.candidate NULLS FIRST`, slug, s.voiceProfile("ru"), s.voiceProfile("en"))
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	items := []track{}
-	for _, lang := range []string{"ru", "en"} {
-		if lang == "en" && (!english || s.Translator == nil) || s.Voices[lang] == "" {
-			continue
-		}
-		item := track{Lang: lang, Version: version}
-		err = s.pool.QueryRow(ctx, `SELECT j.state,j.error,coalesce(t.asset,'')
- FROM articles a JOIN editorial_jobs j ON j.article_id=a.id AND j.version=a.version
- LEFT JOIN speech_tracks t ON t.job_id=j.id
- WHERE a.status='published' AND a.slug=$1 AND a.version=$2 AND j.kind='speech' AND j.lang=$3 AND j.profile=$4`, slug, version, lang, s.voiceProfile(lang)).Scan(&item.State, &item.Error, &item.URL)
-		if err == pgx.ErrNoRows {
-			item.State = "none"
-		} else if err != nil {
+	found := false
+	for rows.Next() {
+		found = true
+		var item track
+		var author int64
+		if err := rows.Scan(&item.Lang, &item.Version, &item.State, &item.Error, &item.URL, &author); err != nil {
 			return nil, err
+		}
+		if s.Voices[item.Lang] == "" {
+			continue
 		}
 		if item.State == "ready" {
 			item.URL = "/audio/" + item.URL
-		} else if author != uid || lang == "ru" && gitLang != "ru" && !translation.IsRussian(source) {
+		} else if author != uid {
 			continue
 		}
 		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, missing
 	}
 	return items, nil
 }
@@ -95,18 +100,19 @@ func (s *server) queueSpeech(w http.ResponseWriter, r *http.Request, u db.User) 
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var j job
-		var english bool
-		var source document.Document
-		var gitLang string
-		err := tx.QueryRow(ctx, `SELECT id,version,coalesce(english_version=version,false),title,body_md,coalesce(git_source->>'language','') FROM `+s.articleSource()+` a
- WHERE author_id=$1 AND slug=$2 AND status='published' FOR UPDATE`, u.ID, r.PathValue("slug")).Scan(&j.Article, &j.Version, &english, &source.Title, &source.Body, &gitLang)
+		var source, target string
+		err := tx.QueryRow(ctx, `SELECT a.id,a.version,a.language,coalesce(e.id,0),coalesce(e.language,'')
+ FROM `+s.articleSource()+` a `+s.publishedTranslation()+` AND e.version=a.version
+ WHERE a.author_id=$1 AND a.slug=$2 AND a.status='published' FOR UPDATE OF a`, u.ID, r.PathValue("slug")).Scan(&j.Article, &j.Version, &source, &j.TranslationID, &target)
 		if err != nil {
 			return err
 		}
 		if in.Version != j.Version {
 			return conflict
 		}
-		if (in.Lang == "en" && (!english || s.Translator == nil)) || (in.Lang == "ru" && gitLang != "ru" && !translation.IsRussian(source)) {
+		if in.Lang == source {
+			j.TranslationID = 0
+		} else if in.Lang != target {
 			return problem{422, "Publish this language version before requesting audio"}
 		}
 		j.Kind, j.Lang, j.Profile = "speech", in.Lang, s.voiceProfile(in.Lang)
@@ -121,17 +127,18 @@ func (s *server) synthesize(ctx context.Context, id int64, j job) (jobResult, er
 	}
 	var d document.Document
 	var ref *gitRef
-	err := s.pool.QueryRow(ctx, `SELECT a.git_source,CASE WHEN $3='ru' THEN a.title ELSE e.title END,
- CASE WHEN $3='ru' THEN a.body_md ELSE e.body_md END
- FROM articles a `+englishJoin+` WHERE a.id=$1 AND a.version=$2 AND a.status='published'
- AND ($3='ru' OR ($3='en' AND e.version=a.version))`, j.Article, j.Version, j.Lang).Scan(&ref, &d.Title, &d.Body)
+	err := s.pool.QueryRow(ctx, `SELECT CASE WHEN $4::bigint=0 THEN a.git_source END,
+ coalesce(e.title,a.title),coalesce(e.body_md,a.body_md)
+ FROM `+s.articleSource()+` a `+s.publishedTranslation()+` AND e.id=$4 AND e.version=a.version
+ WHERE a.id=$1 AND a.version=$2 AND a.status='published'
+ AND (($4=0 AND $3=a.language) OR ($4=e.id AND $3=e.language))`, j.Article, j.Version, j.Lang, j.TranslationID).Scan(&ref, &d.Title, &d.Body)
 	if err == pgx.ErrNoRows {
 		return jobResult{failure: "This revision is no longer published."}, nil
 	}
 	if err != nil {
 		return jobResult{}, err
 	}
-	if ref != nil && j.Lang == "ru" {
+	if ref != nil {
 		d.Body, err = s.gitBody(ctx, ref)
 		if err != nil {
 			return jobResult{failure: "Git source unavailable.", retry: true}, nil
@@ -197,13 +204,14 @@ func (s *server) audio(w http.ResponseWriter, r *http.Request, _ db.User) error 
 	var lang, profile string
 	var remote bool
 	err := s.pool.QueryRow(r.Context(), `SELECT j.lang,j.profile,t.in_r2 FROM speech_tracks t
- JOIN editorial_jobs j ON j.id=t.job_id JOIN `+s.articleSource()+` a ON a.id=j.article_id
+ JOIN editorial_jobs j ON j.id=t.job_id JOIN `+s.articleSource()+` a ON a.id=j.article_id `+s.publishedTranslation()+`
  WHERE t.asset=$1 AND j.kind='speech' AND j.state='ready' AND a.status='published' AND j.version=a.version
- AND (j.lang='ru' OR (j.lang='en' AND a.english_version=j.version))`, asset).Scan(&lang, &profile, &remote)
+ AND ((j.translation_id IS NULL AND j.lang=a.language)
+   OR (j.translation_id=e.id AND e.version=a.version AND e.language=j.lang))`, asset).Scan(&lang, &profile, &remote)
 	if err != nil {
 		return err
 	}
-	if (lang == "en" && s.Translator == nil) || s.Voices[lang] == "" || s.voiceProfile(lang) != profile {
+	if s.Voices[lang] == "" || s.voiceProfile(lang) != profile {
 		return missing
 	}
 	w.Header().Set("Content-Type", "audio/mpeg")

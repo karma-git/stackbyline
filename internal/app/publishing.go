@@ -85,6 +85,7 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 	if err != nil {
 		return out, err
 	}
+	lang := translation.Language(in.Document)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var previous string
 		owner := uid
@@ -118,8 +119,8 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 				}
 			}
 			out.Slug = slugify(in.Title)
-			err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,body_md,body_html,status,related,published_at,slug)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $7='published' THEN now() END,$9) RETURNING id,version`, append(args, out.Slug)...).Scan(&out.ID, &out.Version)
+			err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,body_md,body_html,status,related,published_at,slug,language)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $7='published' THEN now() END,$9,$10) RETURNING id,version`, append(args, out.Slug, lang)...).Scan(&out.ID, &out.Version)
 		} else if pending {
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET pending_version=coalesce(pending_version,version)+1
@@ -132,12 +133,12 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			out.Slug = slug
 			// A publishing administrator may replace the live local version.
 			// Even a guessed version must never discard someone's working copy.
-			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,related=$8,
+			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,related=$8,language=$12,
     published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=coalesce(pending_version,version)+1,pending_version=NULL
     WHERE git_source IS NULL AND slug=$9 AND coalesce(pending_version,version)=$10 AND status<>'archived' AND (NOT $11::boolean OR status='draft')
     AND (author_id=$1 OR ($7='published' AND status='published' AND pending_version IS NULL
       AND EXISTS(SELECT FROM users WHERE id=$1 AND role='admin')))
-    RETURNING id,version,old.status,author_id`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version, &previous, &owner)
+    RETURNING id,version,old.status,author_id`, append(args, slug, in.Version, draftOnly, lang)...).Scan(&out.ID, &out.Version, &previous, &owner)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
@@ -186,24 +187,26 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 				return err
 			}
 		}
-		if s.Translator != nil && in.Status == "published" && translation.IsRussian(in.Document) {
+		if target := translation.Target(lang); s.translationsEnabled() && in.Status == "published" && target != "" {
 			if owner == uid {
 				out.TranslationURL = s.Origin + "/translations/" + out.Slug
 			}
-			return enqueue(ctx, tx, translationJob(out.ID, out.Version))
+			if s.Translator != nil {
+				return enqueue(ctx, tx, translationJob(out.ID, out.Version, target))
+			}
 		}
 		return err
 	})
 	return out, err
 }
 
-// A previous English release can still reference assets missing from the new source.
+// An earlier approved translation may still reference missing source assets.
 func linkPublishedAssets(ctx context.Context, tx pgx.Tx, id, uid int64, html string) error {
-	var en string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(e.body_html,'') FROM articles a `+englishJoin+` WHERE a.id=$1`, id).Scan(&en); err != nil {
+	var translated string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(e.body_html,'') FROM articles a `+translationJoin+` WHERE a.id=$1`, id).Scan(&translated); err != nil {
 		return err
 	}
-	return linkAssets(ctx, tx, id, uid, html+en, true)
+	return linkAssets(ctx, tx, id, uid, html+translated, true)
 }
 
 func linkAssets(ctx context.Context, tx pgx.Tx, id, uid int64, html string, live bool) error {
@@ -250,16 +253,27 @@ func (s *server) importMD(w http.ResponseWriter, r *http.Request, u db.User) err
 
 type articleDocument struct {
 	document.Document
-	Slug    string `json:"slug"`
-	Version int    `json:"version"`
-	Status  string `json:"status"`
+	Slug           string `json:"slug"`
+	Version        int    `json:"version"`
+	Status         string `json:"status"`
+	SourceLanguage string `json:"source_language,omitempty"`
+	Stale          bool   `json:"stale,omitempty"`
 }
 
-func (s *server) readArticle(ctx context.Context, uid int64, slug string) (articleDocument, error) {
+func validLanguage(lang string) bool { return lang == "" || lang == "ru" || lang == "en" }
+
+func (s *server) readArticle(ctx context.Context, uid int64, slug, lang string) (articleDocument, error) {
 	d := articleDocument{Slug: slug}
 	var ref *gitRef
-	err := s.pool.QueryRow(ctx, `SELECT title,description,tags,related,body_md,version,status,git_source FROM `+s.articleSource()+` a
- WHERE slug=$1 AND (status='published' OR (author_id=$2 AND status='draft'))`, slug, uid).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version, &d.Status, &ref)
+	if !validLanguage(lang) {
+		return d, bad
+	}
+	err := s.pool.QueryRow(ctx, `SELECT coalesce(e.title,a.title),coalesce(e.description,a.description),a.tags,a.related,
+ coalesce(e.body_md,a.body_md),coalesce(e.version,a.version),a.status,CASE WHEN e.id IS NULL THEN a.git_source END,
+ coalesce(e.language,(SELECT document->>'language' FROM article_revisions WHERE article_id=a.id AND version=a.version),''),
+ a.language,coalesce(e.version<>a.version,false) FROM `+s.articleSource()+` a `+s.publishedTranslation()+` AND e.language=$3
+ WHERE a.slug=$1 AND (a.status='published' OR (a.author_id=$2 AND a.status='draft'))
+ AND ($3='' OR a.language=$3 OR e.id IS NOT NULL)`, slug, uid, lang).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version, &d.Status, &ref, &d.Language, &d.SourceLanguage, &d.Stale)
 	if err == nil && ref != nil {
 		d.Body, err = s.gitBody(ctx, ref)
 	}
@@ -283,13 +297,8 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 		var v saved
 		d.Document, d.Status, v, err = s.workingCopy(r, u)
 		d.Version = v.Version
-	} else if r.URL.Query().Get("lang") == "en" {
-		if s.Translator == nil {
-			return missing
-		}
-		err = s.pool.QueryRow(r.Context(), `SELECT e.title,e.description,a.tags,a.related,e.body_md,e.version FROM `+s.articleSource()+` a JOIN translations e ON e.article_id=a.id AND e.version=a.english_version WHERE a.slug=$1 AND a.status='published'`, slug).Scan(&d.Title, &d.Description, &d.Tags, &d.Related, &d.Body, &d.Version)
 	} else {
-		d, err = s.readArticle(r.Context(), u.ID, slug)
+		d, err = s.readArticle(r.Context(), u.ID, slug, r.URL.Query().Get("lang"))
 	}
 	if err != nil {
 		return err
@@ -305,7 +314,10 @@ func (s *server) export(w http.ResponseWriter, r *http.Request, u db.User) error
 	return err
 }
 
-const englishJoin = ` LEFT JOIN translations e ON a.status='published' AND e.article_id=a.id AND e.version=a.english_version `
+// Only an explicit publication points from the live article to a candidate.
+// Older versions can remain readable until the author approves a replacement.
+const translationJoin = ` LEFT JOIN (translation_publications tp JOIN translations e ON e.id=tp.translation_id)
+ ON a.status='published' AND tp.article_id=a.id AND a.language IN ('ru','en') AND tp.language<>a.language `
 
 // Only server-owned SQL fragments are composed here. Filtering before joins,
 // counts and pagination also hides disabled Git originals from search and RSS.
@@ -317,15 +329,15 @@ func (c Config) articleSource() string {
 }
 
 // Keep approved versions and their asset links intact across restarts.
-func (c Config) publishedEnglish() string {
-	if c.Translator == nil {
-		return englishJoin + " AND false "
+func (c Config) publishedTranslation() string {
+	if !c.translationsEnabled() {
+		return translationJoin + " AND false "
 	}
-	return englishJoin
+	return translationJoin
 }
 
 func (c Config) articleColumns(detail bool) string {
-	cols := `a.id,a.slug,a.tags,a.version,a.status,a.published_at,a.updated_at,
+	cols := `a.id,a.slug,a.tags,a.version,a.language source_language,a.status,a.published_at,a.updated_at,
  a.author_id,u.name author,u.bio,(SELECT path FROM avatars WHERE user_id=u.id) avatar,
  greatest(1,ceil(coalesce((a.git_source->>'length')::int,length(a.body_md))/1100.0)) minutes,
  EXISTS(SELECT FROM bookmarks WHERE article_id=a.id AND user_id=$1) bookmarked`
@@ -348,9 +360,11 @@ func (c Config) articleColumns(detail bool) string {
 	if detail && c.importsEnabled() {
 		cols += ",a.git_source IS NOT NULL git"
 	}
-	if detail && c.Translator != nil {
-		cols += `,CASE WHEN e.version IS NOT NULL THEN json_build_object('version',e.version,'stale',e.version<>a.version,
- 'title',e.title,'description',e.description,'html',e.body_html) END english`
+	if detail && c.translationsEnabled() {
+		const text = `json_build_object('language',e.language,'version',e.version,'stale',e.version<>a.version,
+ 'title',e.title,'description',e.description,'html',e.body_html)`
+		cols += `,CASE WHEN e.version IS NOT NULL THEN ` + text + ` END translation,
+ CASE WHEN e.language='en' THEN ` + text + ` END english`
 	}
 	return cols
 }
@@ -369,7 +383,8 @@ func (s *server) listContext(ctx context.Context, query string, args ...any) ([]
 func (s *server) feed(w http.ResponseWriter, r *http.Request, u db.User) error {
 	q := r.URL.Query()
 	data, err := s.searchArticles(r.Context(), u, articleFilter{
-		Q: q.Get("q"), Tag: q.Get("tag"), Author: number(q.Get("author")), Offset: number(q.Get("offset")), View: q.Get("view"),
+		Language: q.Get("lang"),
+		Q:        q.Get("q"), Tag: q.Get("tag"), Author: number(q.Get("author")), Offset: number(q.Get("offset")), View: q.Get("view"),
 		Repository: q.Get("repository"), Path: q.Get("path"), Symbol: q.Get("symbol"),
 	})
 	if err != nil {
@@ -383,6 +398,7 @@ func (s *server) feed(w http.ResponseWriter, r *http.Request, u db.User) error {
 }
 
 type articleFilter struct {
+	Language   string `json:"language,omitempty"`
 	Q          string `json:"q,omitempty"`
 	Tag        string `json:"tag,omitempty"`
 	View       string `json:"view,omitempty"`
@@ -394,6 +410,9 @@ type articleFilter struct {
 }
 
 func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter) ([]json.RawMessage, error) {
+	if !validLanguage(f.Language) {
+		return nil, bad
+	}
 	filter := "a.status='published'"
 	order := "a.published_at DESC,a.id DESC"
 	if !s.Social && (f.View == "following" || f.View == "popular") {
@@ -414,7 +433,7 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 		}
 		order = "votes DESC," + order
 	}
-	args := []any{u.ID, f.Tag, f.Author, strings.TrimSpace(f.Q), max(0, min(f.Offset, 100000))}
+	args := []any{u.ID, f.Tag, f.Author, strings.TrimSpace(f.Q), max(0, min(f.Offset, 100000)), f.Language}
 	if f.Repository != "" || f.Path != "" || f.Symbol != "" {
 		ref := document.CodeRef{Repository: f.Repository, Path: f.Path, Symbol: f.Symbol}
 		if err := ref.Validate(); err != nil {
@@ -422,7 +441,7 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 		}
 		// One object must contain all requested fields. Omitting symbol matches
 		// both file-level notes and notes about a particular symbol in that file.
-		filter += " AND a.related @> $6::jsonb"
+		filter += " AND a.related @> $7::jsonb"
 		args = append(args, []document.CodeRef{ref})
 	}
 	if len(f.Q) > 256 {
@@ -431,11 +450,16 @@ func (s *server) searchArticles(ctx context.Context, u db.User, f articleFilter)
 	if f.Q != "" {
 		order = "greatest(ts_rank(a.search,websearch_to_tsquery('simple',$4)),ts_rank(e.search,websearch_to_tsquery('simple',$4))) DESC," + order
 	}
-	const match = `($4::text<>'' AND e.version IS NOT NULL AND e.search @@ websearch_to_tsquery('simple',$4) AND NOT a.search @@ websearch_to_tsquery('simple',$4))`
-	return s.listContext(ctx, `SELECT `+s.articleColumns(false)+`,`+match+` en_match,
- CASE WHEN `+match+` THEN e.title ELSE a.title END title,
- CASE WHEN `+match+` THEN e.description ELSE a.description END description
- FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedEnglish()+` WHERE `+filter+`
+	return s.listContext(ctx, `SELECT `+s.articleColumns(false)+`,show_translated AND e.language='en' en_match,
+ CASE WHEN show_translated THEN e.language ELSE a.language END language,
+ CASE WHEN show_translated THEN e.title ELSE a.title END title,
+ CASE WHEN show_translated THEN e.description ELSE a.description END description,
+ CASE WHEN show_translated THEN e.version<>a.version ELSE false END stale
+ FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedTranslation()+`
+ CROSS JOIN LATERAL (SELECT e.id IS NOT NULL AND
+   (($6=e.language AND ($4='' OR e.search @@ websearch_to_tsquery('simple',$4))) OR
+    ($4<>'' AND NOT a.search @@ websearch_to_tsquery('simple',$4))) show_translated) choice
+ WHERE `+filter+`
  AND ($2::text='' OR a.tags @> ARRAY[$2]) AND ($3::bigint=0 OR a.author_id=$3)
  AND ($4::text='' OR a.search @@ websearch_to_tsquery('simple',$4) OR e.search @@ websearch_to_tsquery('simple',$4))
  ORDER BY `+order+` LIMIT 20 OFFSET $5`, args...)
@@ -457,8 +481,8 @@ func (s *server) article(w http.ResponseWriter, r *http.Request, u db.User) erro
 	var ref *gitRef
 	var ready bool
 	err := s.pool.QueryRow(r.Context(), `SELECT row_to_json(item),a.git_source,octet_length(a.body_html)>0
- FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedEnglish()+`
- CROSS JOIN LATERAL (SELECT `+s.articleColumns(true)+`,a.title,a.description,coalesce(a.related,'[]'::jsonb) related,
+ FROM `+s.articleSource()+` a JOIN users u ON a.author_id=u.id `+s.publishedTranslation()+`
+ CROSS JOIN LATERAL (SELECT `+s.articleColumns(true)+`,a.language,a.title,a.description,coalesce(a.related,'[]'::jsonb) related,
  a.body_html html,a.body_md body) item
  WHERE a.slug=$2 AND (a.status='published' OR (a.author_id=$1 AND a.status='draft'))`, u.ID, r.PathValue("slug")).Scan(&data, &ref, &ready)
 	if err != nil {

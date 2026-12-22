@@ -18,6 +18,7 @@ import {
   t,
   type Article,
   type Feed,
+  type Language,
   type Source,
 } from "./model";
 import { ReaderClient } from "./network";
@@ -46,6 +47,7 @@ function useReaderState() {
   const source = client.source;
   const index = useSyncExternalStore(library.subscribe, library.snapshot, library.snapshot);
   const [feed, setFeed] = useState<Feed | undefined>(initial);
+  const [language, setLanguage] = useState<Language | "">("");
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
@@ -53,14 +55,17 @@ function useReaderState() {
   const changing = useRef(false);
   const saving = useRef(false);
 
-  async function refresh(next = false) {
+  async function refresh(next = false, preferred = language) {
     if (source.kind === "demo") return;
     const seq = ++generation.current;
     setLoading(true);
     setProblem("");
     try {
-      const result = await client.page(next ? feed?.next : 0);
-      if (seq === generation.current) setFeed(next && feed ? appendPage(feed, result) : result);
+      const result = await client.page(next ? feed?.next : 0, preferred);
+      if (seq === generation.current) {
+        setLanguage(preferred);
+        setFeed(next && feed ? appendPage(feed, result) : result);
+      }
     } catch (e) {
       if (seq === generation.current) setProblem(displayError(e));
     } finally {
@@ -93,6 +98,7 @@ function useReaderState() {
       db.setItemSync(sourceKey, JSON.stringify(target));
       update(session(target, token, page));
       setFeed(page);
+      setLanguage("");
       setLoading(false);
       setProblem("");
     } finally {
@@ -139,6 +145,7 @@ function useReaderState() {
         )
       : problem,
     refresh,
+    language,
     busy,
     download,
     remove,
@@ -154,7 +161,7 @@ export function useReader() {
   return useContext(Context)!;
 }
 
-export function useArticle(id: string, offline: boolean) {
+export function useArticle(id: string, offline: boolean, language?: Language) {
   const { client, library, index, feed, loading } = useReader();
   const copy = useMemo(() => library.offline(id), [id, index.downloads, library]);
   const summary = feed?.items.find((i) => i.id === id) ?? index.bookmarks.find((i) => i.id === id);
@@ -183,7 +190,7 @@ export function useArticle(id: string, offline: boolean) {
     } else {
       set({});
       client
-        .article(summary)
+        .article(summary, language)
         .then((article) => {
           if (live) set({ article });
         })
@@ -194,6 +201,6 @@ export function useArticle(id: string, offline: boolean) {
     return () => {
       live = false;
     };
-  }, [client, summary, offline, copy, retry, loading]);
+  }, [client, summary, offline, copy, retry, loading, language]);
   return { ...result, retry: () => invalidate((x) => x + 1) };
 }

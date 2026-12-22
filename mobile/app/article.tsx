@@ -1,18 +1,20 @@
+import { useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import { useArticle } from "../src/reader";
 import { usePlayback } from "../src/playback";
-import { t } from "../src/model";
+import { t, type Language } from "../src/model";
 import { Prose } from "../src/prose";
-import { Action, Byline, Notice, styles, useColors } from "../src/ui";
+import { Action, Byline, LanguagePicker, Notice, styles, useColors } from "../src/ui";
 import { BookmarkButton, DownloadButton, InlinePlayer, MiniPlayer } from "../src/controls";
 
 export default function Detail() {
   const c = useColors();
   const { id, offline } = useLocalSearchParams<{ id: string; offline?: string }>();
-  const { article: item, error, retry, cached } = useArticle(id, offline === "1");
+  const [language, choose] = useState<Language>();
+  const { article: item, error, retry, cached } = useArticle(id, offline === "1", language);
   const player = usePlayback();
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   return (
@@ -53,6 +55,22 @@ export default function Detail() {
                 {item.minutes} {t("min read", "мин чтения")}
               </Text>
             </View>
+            {!cached && item.sourceLanguage && item.translationLanguage && (
+              <LanguagePicker
+                value={item.language || item.sourceLanguage}
+                source={item.sourceLanguage}
+                choose={(lang) => {
+                  if (!lang || lang === item.language) return;
+                  if (player.now?.article.id === id) player.stop();
+                  choose(lang);
+                }}
+              />
+            )}
+            {item.stale && (
+              <Text style={[styles.small, { color: c.muted }]}>
+                {t("Translation of a previous revision", "Перевод предыдущей версии")}
+              </Text>
+            )}
             <Text
               selectable
               accessibilityRole="header"

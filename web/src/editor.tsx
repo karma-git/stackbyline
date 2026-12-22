@@ -54,6 +54,7 @@ function Form({ initial }: { initial?: Article }) {
   const { translation } = useSession().features;
   const [doc, setDoc] = useState<Doc>({
     title: initial?.title || "",
+    language: initial?.language === "und" ? undefined : initial?.language,
     description: initial?.description || "",
     tags: initial?.tags || [],
     related: initial?.related,
@@ -167,7 +168,11 @@ function Form({ initial }: { initial?: Article }) {
     )
       return;
     const imported = await api<Doc>("import", "POST", f);
-    patch({ ...imported, related: imported.related });
+    patch({
+      ...imported,
+      related: imported.related,
+      language: imported.language,
+    });
     setTags(imported.tags.join(", "));
   }
   async function upload(f: File) {
@@ -285,6 +290,22 @@ function Form({ initial }: { initial?: Article }) {
             });
           }}
         />
+        <label className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+          Original language
+          <select
+            className="language-choice"
+            value={doc.language || ""}
+            onChange={(e) =>
+              patch({
+                language: (e.target.value || undefined) as Doc["language"],
+              })
+            }
+          >
+            <option value="">Detect automatically</option>
+            <option value="en">English</option>
+            <option value="ru">Русский</option>
+          </select>
+        </label>
         <CodeReferences
           related={doc.related}
           remove={(i) =>

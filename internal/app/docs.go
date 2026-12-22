@@ -121,9 +121,6 @@ func filterSchemaFields(node any, features map[string]bool) {
 	case object:
 		for name, value := range n {
 			child, _ := value.(object)
-			if name == "ArticleLanguage" && child != nil && !features["translation"] {
-				child["enum"] = []string{"ru"}
-			}
 			if feature, ok := child["x-feature"].(string); ok && !features[feature] {
 				delete(n, name)
 				continue

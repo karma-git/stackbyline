@@ -14,6 +14,7 @@ import {
 import { Avatar, Cover, tagColor } from "./art";
 import {
   type Article,
+  type Language,
   type Topic,
   type Person,
   useSession,
@@ -202,16 +203,23 @@ export function Byline({ item: a }: { item: Article }) {
     </div>
   );
 }
-function articlePath(slug: string, english?: boolean) {
-  return "/article/" + slug + (english ? "?lang=en" : "");
+function matchedLanguage(a: Article) {
+  return a.language && a.language !== "und" && a.language !== a.source_language
+    ? a.language
+    : a.en_match
+      ? "en"
+      : undefined;
+}
+function articlePath(slug: string, translated?: Language) {
+  return "/article/" + slug + (translated ? "?lang=" + translated : "");
 }
 
 export function Reactions({
   item: a,
-  english = a.en_match,
+  translated = matchedLanguage(a),
 }: {
   item: Article;
-  english?: boolean;
+  translated?: Language;
 }) {
   const { user, features } = useSession();
   const change = (name: string, active: boolean) =>
@@ -237,7 +245,7 @@ export function Reactions({
       )}
       {features.comments && (
         <Link
-          to={articlePath(a.slug, english) + "#discussion"}
+          to={articlePath(a.slug, translated) + "#discussion"}
           aria-label={a.comments + " comments"}
         >
           <MessageSquare />
@@ -260,16 +268,20 @@ export function Card({ item: a }: { item: Article }) {
   const draft = a.status === "draft",
     guide = import.meta.env.MODE === "showcase" && a.showcasePath,
     path =
-      guide || (draft ? "/edit/" + a.slug : articlePath(a.slug, a.en_match));
+      guide ||
+      (draft ? "/edit/" + a.slug : articlePath(a.slug, matchedLanguage(a)));
   return (
     <article className="card feed-card">
       <div className="entry">
         <div className="summary">
           <Byline item={a} />
           <h2>
-            <Link to={path}>{a.title || "Untitled draft"}</Link>
+            <Link to={path} lang={a.language}>
+              {a.title || "Untitled draft"}
+            </Link>
           </h2>
-          {a.description && <p>{a.description}</p>}
+          {a.description && <p lang={a.language}>{a.description}</p>}
+          {a.stale && <small>Translation of a previous revision</small>}
           <Tags tags={a.tags} />
         </div>
         <Link

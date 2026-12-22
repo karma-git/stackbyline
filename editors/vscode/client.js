@@ -32,11 +32,15 @@ function articleURL(server, item, draft = false) {
   ) {
     throw new Error("Invalid article address from the CLI.");
   }
+  const translated =
+    (item.language === "ru" || item.language === "en") &&
+    item.language !== item.source_language;
+  const lang = translated ? item.language : item.en_match ? "en" : "";
   return (
     serverOrigin(server) +
     (draft ? "/edit/" : "/article/") +
     item.slug +
-    (!draft && item.en_match ? "?lang=en" : "")
+    (!draft && lang ? "?lang=" + lang : "")
   );
 }
 

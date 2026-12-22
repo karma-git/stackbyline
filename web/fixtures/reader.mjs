@@ -14,6 +14,9 @@ const post = {
   title: "A published server article",
   author: "Author",
   revision: "5",
+  source_language: "en",
+  language: "en",
+  translation_language: "ru",
   tags: ["golang"],
   minutes: 3,
 };
@@ -96,6 +99,17 @@ try {
         });
       if (u.href === "https://blog.test/article.md")
         return route.fulfill({ headers, body: "## Offline Markdown\n\nCode `retry`" });
+      const translated = {
+        ...post,
+        language: "ru",
+        title: "Переведённая статья",
+        revision: "5-ru-42",
+        stale: true,
+      };
+      if (u.href === "https://server.test/api/reader?lang=ru")
+        return route.fulfill({ headers, json: { version: 1, title: "Company", items: [translated] } });
+      if (u.href === "https://server.test/api/reader/server-story?lang=ru")
+        return route.fulfill({ headers, json: { ...translated, html: "<p>Привет из SQL</p>" } });
       if (u.href === "https://server.test/api/reader")
         return route.fulfill({ headers, json: { version: 1, title: "Company", items: [post] } });
       if (u.href === "https://server.test/api/reader/server-story")
@@ -198,6 +212,22 @@ try {
       await text(post.title).click();
       await text("Hello from SQL").waitFor();
       assert.ok(await page.evaluate(() => !window.injected));
+      await button("Русский", "Русский").click();
+      await text("Привет из SQL").waitFor();
+      await text(label("Translation of a previous revision", "Перевод предыдущей версии")).waitFor();
+      await fits();
+      await button("Download for offline use", "Скачать для офлайн-чтения").click();
+      await button("Remove download", "Удалить загрузку").waitFor();
+      await button("Back", "Назад").click();
+      await page.waitForURL(url);
+      await button("Русский", "Русский").click();
+      await text("Переведённая статья").waitFor();
+      await fits();
+      await button("Offline", "Загрузки").click();
+      const beforeOffline = requests.length;
+      await text("Переведённая статья").click();
+      await text("Привет из SQL").waitFor();
+      assert.equal(requests.length, beforeOffline);
       await button("Back", "Назад").click();
       await change(["Stackbyline demo", "Демо Stackbyline"]);
       await button("Saved", "Закладки").click();

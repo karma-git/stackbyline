@@ -307,6 +307,9 @@ func TestMirrorPublicationSources(t *testing.T) {
 	mustContain(t, result, "published", true)
 	mustContain(t, result, "existing.md", false)
 	mustContain(t, admin.call(t, "GET", "/api/admin/mirrors/portal/reconcile", nil, 200), "imported", false)
+	// The imported English original queues only a Russian translation.
+	checkJobs(t, s, `SELECT count(*)=1 FROM editorial_jobs WHERE kind='translation' AND lang='ru'`)
+	runTwice(t, s, nextJob(t, s))
 	var draft draftReceipt
 	issueMCPToken(t, owner, "draft").call(t, "create_draft", object{"title": "Статья", "body": "Черновик"}, 0, &draft)
 	checkJobs(t, s, "SELECT NOT EXISTS(SELECT FROM editorial_jobs WHERE kind='mirror')")
@@ -463,6 +466,9 @@ func TestMirrorMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Exercise the real pre-upgrade unique constraint, job IDs and outbox.
+	if _, err = provider.ApplyVersion(t.Context(), 18, false); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = provider.ApplyVersion(t.Context(), 17, false); err != nil {
 		t.Fatal(err)
 	}
@@ -474,6 +480,9 @@ func TestMirrorMigration(t *testing.T) {
  INSERT INTO job_outbox(job_id,send_epoch) SELECT id,5 FROM editorial_jobs;
  INSERT INTO speech_tracks VALUES(2,repeat('b',64))`)
 	if _, err = provider.ApplyVersion(t.Context(), 17, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = provider.ApplyVersion(t.Context(), 18, true); err != nil {
 		t.Fatal(err)
 	}
 	checkJobs(t, s, "SELECT count(*)=2 AND sum(attempts)=3 AND sum(send_epoch)=10 FROM editorial_jobs j JOIN job_outbox o ON j.id=o.job_id")

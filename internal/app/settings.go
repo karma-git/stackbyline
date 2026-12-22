@@ -16,6 +16,8 @@ import (
 // One inventory drives CLI help, the environment allowlist and the YAML keys.
 // Keep credentials out of flag defaults, diagnostics and the HTTP config.
 var settings = map[string]string{
+	"ENABLE_MANUAL_TRANSLATION": "allow translation uploads, review and reading without a model",
+
 	"BASE_URL":                 "external HTTPS origin (loopback HTTP for demo)",
 	"DATABASE_URL":             "PostgreSQL connection string",
 	"LISTEN":                   "HTTP listen address (default :3000)",
@@ -59,7 +61,7 @@ var settings = map[string]string{
 	"ENABLE_TELEGRAM":          "Telegram login",
 	"TELEGRAM_CLIENT_ID":       "Telegram client ID",
 	"TELEGRAM_CLIENT_SECRET":   "Telegram client secret",
-	"ENABLE_TRANSLATION":       "translation jobs",
+	"ENABLE_TRANSLATION":       "automatic Russian and English translation jobs, review and reading",
 	"TRANSLATION_URL":          "translation provider endpoint",
 	"TRANSLATION_MODEL":        "translation model",
 	"TRANSLATION_API_KEY":      "translation provider API key",

@@ -48,7 +48,11 @@ func (s *server) tokenUser(r *http.Request) (db.User, error) {
 		}
 	case "GET /api/articles", "GET /api/articles/{slug}", "GET /api/articles/{slug}/export":
 		return u, nil
-	case "POST /api/articles", "PUT /api/articles/{slug}":
+	case "GET /api/articles/{slug}/translation":
+		if r.URL.Query().Get("source") == "1" || c.scope == "publish" || c.scope == "draft" {
+			return u, nil
+		}
+	case "POST /api/articles", "PUT /api/articles/{slug}", "PUT /api/articles/{slug}/translation":
 		if c.scope == "publish" || c.scope == "draft" {
 			return u, nil
 		}

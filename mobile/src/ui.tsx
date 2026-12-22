@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { t } from "./model";
+import { t, type Language } from "./model";
 
 const light = {
   paper: "#fafaf9",
@@ -92,6 +92,40 @@ export function Action({
     </Pressable>
   );
 }
+export function LanguagePicker({
+  value,
+  choose,
+  disabled = false,
+  source,
+}: {
+  value: string;
+  choose: (lang: Language | "") => void;
+  disabled?: boolean;
+  source?: Language;
+}) {
+  const c = useColors();
+  const options: (Language | "")[] = source ? [source, source === "en" ? "ru" : "en"] : ["", "en", "ru"];
+  return (
+    <View style={[styles.row, { gap: 6, flexWrap: "wrap" }]}>
+      {options.map((lang) => {
+        const label = lang === "en" ? "English" : lang === "ru" ? "Русский" : t("Originals", "Оригиналы");
+        const selected = value === lang;
+        return (
+          <Action
+            key={lang}
+            label={label}
+            selected={selected}
+            disabled={disabled}
+            onPress={() => choose(lang)}
+            style={{ backgroundColor: selected ? c.wash : c.chip, paddingHorizontal: 13 }}
+          >
+            <Text style={[styles.label, { color: selected ? c.brand : c.ink }]}>{label}</Text>
+          </Action>
+        );
+      })}
+    </View>
+  );
+}
 export function Logo() {
   const c = useColors();
   return (
@@ -102,9 +136,7 @@ export function Logo() {
           d="M1 12 13 2h10L11 12zM1 24 24 5h7v5L8 29H1zM15 29l16-13v8l-6 5z"
         />
       </Svg>
-      <Text style={{ color: c.ink, fontSize: 24, fontWeight: "800", letterSpacing: -1.1 }}>
-        Stackbyline
-      </Text>
+      <Text style={{ color: c.ink, fontSize: 24, fontWeight: "800", letterSpacing: -1.1 }}>Stackbyline</Text>
     </View>
   );
 }

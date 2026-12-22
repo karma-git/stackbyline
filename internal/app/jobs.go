@@ -17,6 +17,7 @@ type job struct {
 	Article             int64
 	Version             int
 	Kind, Lang, Profile string
+	TranslationID       int64 // only narration of an approved translation
 }
 
 type claim struct {
@@ -33,18 +34,19 @@ func enqueue(ctx context.Context, tx pgx.Tx, j job) error {
 	// Only manual retries of a committed failure need an update.
 	var active bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM editorial_jobs
- WHERE article_id=$1 AND version=$2 AND kind=$3 AND lang=$4 AND profile=$5 AND state<>'failed')`,
-		j.Article, j.Version, j.Kind, j.Lang, j.Profile).Scan(&active)
+ WHERE article_id=$1 AND version=$2 AND kind=$3 AND lang=$4 AND profile=$5
+ AND translation_id IS NOT DISTINCT FROM nullif($6::bigint,0) AND state<>'failed')`,
+		j.Article, j.Version, j.Kind, j.Lang, j.Profile, j.TranslationID).Scan(&active)
 	if err != nil || active {
 		return err
 	}
 	_, err = tx.Exec(ctx, `WITH pending AS (
- INSERT INTO editorial_jobs(article_id,version,kind,lang,profile) VALUES ($1,$2,$3,$4,$5)
- ON CONFLICT(article_id,version,kind,lang,profile) WHERE kind<>'mirror' DO UPDATE SET
+ INSERT INTO editorial_jobs(article_id,version,kind,lang,profile,translation_id) VALUES ($1,$2,$3,$4,$5,nullif($6::bigint,0))
+ ON CONFLICT(article_id,version,kind,lang,profile,translation_id) WHERE kind<>'mirror' DO UPDATE SET
  state='queued',attempts=0,error='',queued_at=now(),next_attempt_at=now(),lease_until=NULL
  WHERE editorial_jobs.state='failed' RETURNING id)
  INSERT INTO job_outbox(job_id) SELECT id FROM pending`+reopenSend,
-		j.Article, j.Version, j.Kind, j.Lang, j.Profile)
+		j.Article, j.Version, j.Kind, j.Lang, j.Profile, j.TranslationID)
 	return err
 }
 
@@ -52,7 +54,7 @@ func enqueue(ctx context.Context, tx pgx.Tx, j job) error {
 const runnableJobs = ` FROM editorial_jobs j JOIN articles a ON a.id=j.article_id
  WHERE j.state='queued' AND (a.git_source IS NULL OR a.git_source->>'source'=ANY(@sources::text[]))
  AND ((j.kind='translation' AND @translation)
-   OR (j.kind='speech' AND @speech AND (j.lang='ru' OR @translation))
+   OR (j.kind='speech' AND @speech AND (j.translation_id IS NULL OR @translated_audio))
    OR (j.kind='mirror' AND ` + runnableMirror + `)) `
 
 const available = ` (j.lease_until IS NULL OR j.lease_until<=now()) `
@@ -65,7 +67,8 @@ func (c Config) jobOptions() pgx.NamedArgs {
 			sources = append(sources, connection.Source())
 		}
 	}
-	return pgx.NamedArgs{"sources": sources, "translation": c.Translator != nil, "speech": c.Speech != nil, "mirrors": c.mirrorIssuers()}
+	return pgx.NamedArgs{"sources": sources, "translation": c.Translator != nil, "translated_audio": c.translationsEnabled(),
+		"speech": c.Speech != nil, "mirrors": c.mirrorIssuers()}
 }
 
 const rearm = `INSERT INTO job_outbox(job_id) SELECT j.id FROM editorial_jobs j
@@ -90,8 +93,8 @@ func (s *server) claimJob(ctx context.Context, id int64) (claim, error) {
 		err := tx.QueryRow(ctx, `WITH picked AS (SELECT j.id,j.lease_until IS NOT NULL AS expired`+dueJobs+pick+`)
  UPDATE editorial_jobs j SET lease_id=j.lease_id+1,lease_until=clock_timestamp()+@duration::interval
  FROM picked p WHERE j.id=p.id
- RETURNING j.id,j.lease_id,j.article_id,j.version,j.kind,j.lang,j.profile,j.attempts,p.expired`, opts).
-			Scan(&c.id, &c.lease, &c.Article, &c.Version, &c.Kind, &c.Lang, &c.Profile, &c.attempts, &expired)
+ RETURNING j.id,j.lease_id,j.article_id,j.version,j.kind,j.lang,j.profile,coalesce(j.translation_id,0),j.attempts,p.expired`, opts).
+			Scan(&c.id, &c.lease, &c.Article, &c.Version, &c.Kind, &c.Lang, &c.Profile, &c.TranslationID, &c.attempts, &expired)
 		if err == pgx.ErrNoRows {
 			if id == 0 {
 				return nil
@@ -185,23 +188,31 @@ func (s *server) translate(ctx context.Context, j job) (jobResult, error) {
 		}
 		d.Body = body
 	}
+	// The persisted target fixes the direction, including for jobs queued
+	// before a software upgrade or a change to the original.
+	d.Language = translation.Target(j.Lang)
+	if d.Language == "" {
+		return jobResult{failure: "Unsupported translation language."}, nil
+	}
 	request, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	en, err := s.Translator.Translate(request, d)
+	result, err := s.Translator.Translate(request, d)
 	if err != nil {
 		return jobResult{failure: "Translation provider failed. Check the configuration or retry.",
 			retry: translation.Retryable(err) || errors.Is(err, context.DeadlineExceeded)}, nil
 	}
-	if en.Normalize(true) != nil {
+	if result.Normalize(true) != nil {
 		return jobResult{failure: "Invalid translated document. Check the source and retry."}, nil
 	}
-	html, err := document.Render(en.Body)
+	html, err := document.RenderTranslation(d.Body, result.Body)
 	if err != nil {
 		return jobResult{failure: "Could not render translation."}, nil
 	}
 	return jobResult{save: func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO translations(article_id,version,title,description,body_md,body_html)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, j.Article, j.Version, en.Title, en.Description, en.Body, html)
+		_, err := tx.Exec(ctx, `INSERT INTO translations(article_id,version,language,title,description,body_md,body_html)
+ SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (
+ SELECT FROM translations WHERE article_id=$1 AND version=$2 AND language=$3)`,
+			j.Article, j.Version, j.Lang, result.Title, result.Description, result.Body, html)
 		return err
 	}}, nil
 }

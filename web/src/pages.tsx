@@ -10,6 +10,8 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import {
+  languageLabel,
+  languageName,
   type Person,
   type Article,
   type Skill,
@@ -182,10 +184,19 @@ export function ArticlePage() {
   const [body, setBody] = useState("");
   const nav = useNavigate();
   const { hash, search } = useLocation();
-  const english =
-    !!a?.english && new URLSearchParams(search).get("lang") === "en";
-  const text = english ? a?.english : a;
-  const lang = a?.english ? (english ? "en" : "ru") : undefined;
+  const alternative =
+    a?.translation ??
+    (a?.english ? { ...a.english, language: "en" as const } : undefined);
+  const translated =
+    !!alternative &&
+    new URLSearchParams(search).get("lang") === alternative.language;
+  const text = translated ? alternative : a;
+  const original = alternative
+    ? alternative.language === "en"
+      ? "ru"
+      : "en"
+    : a?.language;
+  const lang = translated ? alternative.language : original;
   const article = useRef<HTMLDivElement>(null);
   const [toc, setToc] = useState<{ id: string; title: string }[]>([]);
   useEffect(() => {
@@ -219,7 +230,7 @@ export function ArticlePage() {
               : "/api/articles/" +
                 slug +
                 "/export" +
-                (english ? "?lang=en" : "")
+                (translated ? "?lang=" + lang : "")
           }
           className="ml-auto"
         >
@@ -262,25 +273,26 @@ export function ArticlePage() {
           <Byline item={a} />
           <Follow author={a.author_id} active={a.following} />
         </div>
-        {a.english && (
+        {alternative && (
           <div className="languages" role="group" aria-label="Article language">
             <Link
               to={"/article/" + a.slug}
-              lang="ru"
-              aria-current={!english ? "page" : undefined}
+              lang={original}
+              aria-current={!translated ? "page" : undefined}
             >
-              Русский
+              {languageLabel[alternative.language === "en" ? "ru" : "en"]}
             </Link>
             <Link
-              to="?lang=en"
-              lang="en"
-              aria-current={english ? "page" : undefined}
+              to={"?lang=" + alternative.language}
+              lang={alternative.language}
+              aria-current={translated ? "page" : undefined}
             >
-              English
+              {languageLabel[alternative.language]}
             </Link>
-            {a.english.stale && (
+            {alternative.stale && (
               <small>
-                English reflects an earlier revision of this article.
+                {languageName[alternative.language]} reflects an earlier
+                revision of this article.
               </small>
             )}
           </div>
@@ -295,7 +307,7 @@ export function ArticlePage() {
             key={a.slug}
             article={a}
             author={owner && user.role !== "member"}
-            preferred={english ? "en" : "ru"}
+            preferred={lang === "en" ? "en" : "ru"}
           />
         )}
         {toc.length > 1 && (
@@ -325,7 +337,10 @@ export function ArticlePage() {
           dangerouslySetInnerHTML={{ __html: text.html }}
         />
         <CodeReferences related={a.related} />
-        <Reactions item={a} english={english} />
+        <Reactions
+          item={a}
+          translated={translated ? alternative.language : undefined}
+        />
       </article>
       {features.comments && (
         <section id="discussion" className="card discussion">

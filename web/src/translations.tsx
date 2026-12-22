@@ -1,18 +1,34 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { ArrowLeft, ArrowRight, Languages, PenLine } from "lucide-react";
-import { api, refresh, useData, type ArticleText } from "./api";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Languages,
+  PenLine,
+  Upload,
+} from "lucide-react";
+import {
+  api,
+  refresh,
+  useData,
+  useSession,
+  languageName,
+  type Language,
+  type Doc,
+  type ArticleText,
+} from "./api";
 import { Button, Empty, Pending } from "./ui";
 
 const stateLabels = {
   queued: "Translating…",
   ready: "Ready to review",
   failed: "Translation failed",
-  none: "No English draft yet",
-  published: "English published",
+  none: "No draft yet",
+  published: "Translation published",
 };
 
 type ReviewItem = {
+  language: Language;
   slug: string;
   version: number;
   title: string;
@@ -26,7 +42,11 @@ type ReviewData = {
   state: keyof typeof stateLabels;
   error?: string;
   source: ArticleText;
-  english?: ArticleText;
+  source_language: Language | "und";
+  language: Language | "";
+  translation?: ArticleText;
+  draft_id: number;
+  manual: boolean;
 };
 
 function isQueued(data: ReviewData | ReviewItem) {
@@ -37,7 +57,11 @@ function hasQueued(items: ReviewItem[]) {
 }
 
 export function Translations() {
-  const { data, error } = useData<ReviewItem[]>("translations", hasQueued);
+  const generate = useSession().features.translation_generation;
+  const { data, error } = useData<ReviewItem[]>(
+    "translations",
+    generate ? hasQueued : undefined,
+  );
   return (
     <>
       <h1 className="mb-5">Translations to review</h1>
@@ -53,9 +77,14 @@ export function Translations() {
             to={"/translations/" + item.slug}
           >
             <div>
-              <h2 lang="ru">{item.title || "Untitled draft"}</h2>
+              <h2 lang={item.language === "en" ? "ru" : "en"}>
+                {item.title || "Untitled draft"}
+              </h2>
               <small>
-                Revision {item.version} · {stateLabels[item.state]}
+                Revision {item.version} · {languageName[item.language]} ·{" "}
+                {item.state === "queued" && !generate
+                  ? "Generation paused"
+                  : stateLabels[item.state]}
               </small>
             </div>
             <ArrowRight size={18} />
@@ -66,7 +95,13 @@ export function Translations() {
   );
 }
 
-function Preview({ text, lang }: { text: ArticleText; lang: "ru" | "en" }) {
+function Preview({
+  text,
+  lang,
+}: {
+  text: ArticleText;
+  lang: Language | "und";
+}) {
   return (
     <article lang={lang}>
       <h2 className="my-4">{text.title}</h2>
@@ -82,18 +117,61 @@ function Preview({ text, lang }: { text: ArticleText; lang: "ru" | "en" }) {
 export function Review() {
   const { slug } = useParams();
   const path = "articles/" + slug + "/translation";
-  const { data, error } = useData<ReviewData>(path, isQueued);
+  const generate = useSession().features.translation_generation;
+  const { data, error } = useData<ReviewData>(
+    path,
+    generate ? isQueued : undefined,
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const navigate = useNavigate();
+  const file = useRef<HTMLInputElement>(null);
+  async function upload(review: ReviewData, selected: File) {
+    if (busy || !review.language) return;
+    if (
+      review.state === "ready" &&
+      !confirm(
+        "Replace the current draft? Readers will keep seeing the last approved translation.",
+      )
+    )
+      return;
+    if (
+      review.state === "queued" &&
+      !confirm("Use this file and stop the pending translation job?")
+    )
+      return;
+    setProblem("");
+    setBusy(true);
+    try {
+      const doc = await api<Doc>("import", "POST", selected);
+      if (doc.language && doc.language !== review.language)
+        throw new Error(
+          "Set the file language to " + review.language + " or omit it.",
+        );
+      await api(path, "PUT", {
+        version: review.version,
+        language: review.language,
+        title: doc.title,
+        description: doc.description,
+        body_md: doc.body,
+      });
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      refresh();
+      setBusy(false);
+    }
+  }
 
   async function submit(review: ReviewData, approve: boolean) {
-    if (busy) return;
+    if (busy || !review.language) return;
     if (
       approve &&
       !confirm(
         review.status === "published"
-          ? "Publish the English translation of revision " +
+          ? "Publish the " +
+              languageName[review.language] +
+              " translation of revision " +
               review.version +
               "?"
           : "Publish revision " +
@@ -107,8 +185,9 @@ export function Review() {
     try {
       await api(path + (approve ? "/approve" : ""), "POST", {
         version: review.version,
+        ...(approve ? { draft_id: review.draft_id } : {}),
       });
-      if (approve) navigate("/article/" + slug + "?lang=en");
+      if (approve) navigate("/article/" + slug + "?lang=" + review.language);
     } catch (e) {
       setProblem((e as Error).message);
     } finally {
@@ -119,6 +198,7 @@ export function Review() {
   }
 
   if (!data) return <Pending error={error} />;
+  const target = data.language ? languageName[data.language] : "";
   return (
     <>
       <div className="article-actions">
@@ -139,30 +219,63 @@ export function Review() {
         <div>
           <h1>Review translation</h1>
           <small role="status">
-            Revision {data.version} · {stateLabels[data.state]}
+            Revision {data.version} ·{" "}
+            {data.state === "queued" && !generate
+              ? "Generation paused"
+              : stateLabels[data.state]}
+            {data.manual && " · Uploaded"}
           </small>
         </div>
-        {(data.state === "none" || data.state === "failed") && (
-          <Button disabled={busy} onClick={() => submit(data, false)}>
-            <Languages />
-            {data.state === "failed"
-              ? "Retry translation"
-              : "Translate to English"}
-          </Button>
-        )}
-        {data.state === "ready" && data.english && (
-          <Button disabled={busy} onClick={() => submit(data, true)}>
-            {data.status === "published" ? "Publish English" : "Publish both"}
-          </Button>
-        )}
-        {data.state === "published" && (
-          <Link
-            className="btn outline-btn"
-            to={"/article/" + slug + "?lang=en"}
-          >
-            Read in English <ArrowRight />
-          </Link>
-        )}
+        <div className="flex items-center flex-wrap gap-3">
+          {target && (
+            <>
+              <input
+                ref={file}
+                type="file"
+                accept=".md,.markdown,text/markdown"
+                hidden
+                onChange={(e) => {
+                  const selected = e.target.files?.[0];
+                  e.target.value = "";
+                  if (selected) void upload(data, selected);
+                }}
+              />
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => file.current?.click()}
+              >
+                <Upload />
+                Upload Markdown
+              </Button>
+            </>
+          )}
+          {generate &&
+            target &&
+            (data.state === "none" || data.state === "failed") && (
+              <Button disabled={busy} onClick={() => submit(data, false)}>
+                <Languages />
+                {data.state === "failed"
+                  ? "Retry translation"
+                  : "Translate to " + target}
+              </Button>
+            )}
+          {data.state === "ready" && data.translation && (
+            <Button disabled={busy} onClick={() => submit(data, true)}>
+              {data.status === "published"
+                ? "Publish " + target
+                : "Publish both"}
+            </Button>
+          )}
+          {data.state === "published" && (
+            <Link
+              className="btn outline-btn"
+              to={"/article/" + slug + "?lang=" + data.language}
+            >
+              Read in {target} <ArrowRight />
+            </Link>
+          )}
+        </div>
       </div>
       {problem && (
         <p role="alert" className="mb-4 text-error">
@@ -171,24 +284,36 @@ export function Review() {
       )}
       <div className="review-grid">
         <section className="card">
-          <b className="accent">Russian original</b>
-          <Preview text={data.source} lang="ru" />
+          <b className="accent">
+            {data.source_language === "und"
+              ? "Original"
+              : languageName[data.source_language] + " original"}
+          </b>
+          <Preview text={data.source} lang={data.source_language} />
         </section>
         <section className="card">
           <b className="accent">
-            {data.state === "published" ? "English" : "English draft"}
+            {!target
+              ? "Translation"
+              : data.state === "published"
+                ? target
+                : target + " draft"}
           </b>
-          {data.english ? (
-            <Preview text={data.english} lang="en" />
+          {data.translation && data.language ? (
+            <Preview text={data.translation} lang={data.language} />
           ) : data.state === "failed" ? (
             <p className="my-4 text-error" role="alert">
-              {data.error || "Could not generate an English draft."}
+              {data.error || "Could not generate a draft."}
             </p>
           ) : (
             <p className="my-4">
-              {data.state === "queued"
-                ? "You can leave this page and return from Translations when the draft is ready."
-                : "Translate the saved Russian text, then review it here before publishing."}
+              {!target
+                ? "Set the original language to English or Russian in the source first."
+                : data.state === "queued" && generate
+                  ? "You can leave this page and return from Translations when the draft is ready."
+                  : "Upload a " +
+                    target +
+                    " Markdown file with a title in the YAML frontmatter. Keep the original headings, code and link destinations."}
             </p>
           )}
           {data.status !== "published" && (

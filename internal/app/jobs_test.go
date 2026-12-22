@@ -428,6 +428,11 @@ func runQueueWorkers(t *testing.T, cfg Config) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	english, err := s.persist(ctx, 1, "", submission{Status: "published",
+		Document: document.Document{Metadata: document.Metadata{Title: "TestEN1"}, Body: "An example with code"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.Process = "worker"
 	for range 2 {
 		wg.Go(func() { RunJobs(ctx, s.Config, s.pool) })
@@ -435,7 +440,7 @@ func runQueueWorkers(t *testing.T, cfg Config) {
 	var passedSpeech bool
 	for {
 		var translated, spoken bool
-		err := s.pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM translations),EXISTS(SELECT FROM speech_tracks)").Scan(&translated, &spoken)
+		err := s.pool.QueryRow(ctx, "SELECT (SELECT count(*)=2 FROM translations),EXISTS(SELECT FROM speech_tracks)").Scan(&translated, &spoken)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -453,10 +458,12 @@ func runQueueWorkers(t *testing.T, cfg Config) {
 	}
 	stop()
 	wg.Wait()
-	if !passedSpeech || calls.Load() != 2 || s.Speech.(*fakeSpeech).calls != 1 {
+	if !passedSpeech || calls.Load() != 3 || s.Speech.(*fakeSpeech).calls != 1 {
 		t.Fatal("retry blocked another job or work duplicated", passedSpeech, calls.Load())
 	}
-	checkJobs(t, s, `SELECT count(*)=2 AND sum(attempts)=3 AND bool_and(lease_until IS NULL)
+	checkJobs(t, s, `SELECT EXISTS(SELECT FROM translations WHERE article_id=$1 AND language='en')
+ AND EXISTS(SELECT FROM translations WHERE article_id=$2 AND language='ru' AND title='Перевод1')`, article, english.ID)
+	checkJobs(t, s, `SELECT count(*)=3 AND sum(attempts)=4 AND bool_and(lease_until IS NULL)
  FROM editorial_jobs WHERE state='ready'`)
 	if cfg.QueueDriver == "postgres" {
 		checkJobs(t, s, `SELECT bool_and(sent_at IS NULL AND send_epoch<=1) FROM job_outbox`)

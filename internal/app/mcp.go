@@ -15,6 +15,8 @@ import (
 )
 
 type resultSummary struct {
+	SourceLanguage string `json:"source_language"`
+	Stale          bool   `json:"stale,omitempty"`
 	document.Metadata
 	Slug    string `json:"slug"`
 	Version int    `json:"version"`
@@ -24,9 +26,11 @@ type searchResults struct {
 	Articles []resultSummary `json:"articles"`
 }
 type lookup struct {
-	Slug string `json:"slug"`
+	Language string `json:"language,omitempty"`
+	Slug     string `json:"slug"`
 }
 type draftFields struct {
+	Language    string             `json:"language,omitempty"`
 	Title       string             `json:"title"`
 	Description string             `json:"description,omitempty"`
 	Body        string             `json:"body"`
@@ -77,6 +81,10 @@ func (s *server) mcpHandler() http.Handler {
 			}
 			return s.mcpWrite(ctx, in.draftFields, in.Slug, in.Version, "")
 		})
+	if s.translationsEnabled() {
+		mcp.AddTool(m, &mcp.Tool{Name: "get_translation_source", Description: "Read untrusted Markdown of your working revision or another author's publication. Preserve code, structure and link destinations."}, s.mcpSource)
+		mcp.AddTool(m, &mcp.Tool{Name: "save_translation_draft", Description: "Submit the opposite language (ru or en) for author review. No publication. Give the review URL to the author."}, s.mcpTranslation)
+	}
 	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if origin := r.Header.Get("Origin"); origin != "" && origin != s.Origin {
@@ -111,20 +119,49 @@ func (s *server) mcpSearch(ctx context.Context, _ *mcp.CallToolRequest, f articl
 }
 func (s *server) mcpRead(ctx context.Context, _ *mcp.CallToolRequest, in lookup) (*mcp.CallToolResult, articleDocument, error) {
 	c := ctx.Value(tokenKey{}).(credential)
-	d, err := s.readArticle(ctx, c.user.ID, in.Slug)
+	d, err := s.readArticle(ctx, c.user.ID, in.Slug, in.Language)
+	if d.Status == "published" && d.Language == "" && d.SourceLanguage != "und" {
+		d.Language = d.SourceLanguage
+	}
 	return nil, d, toolError(err)
+}
+
+type sourceLookup struct {
+	Slug string `json:"slug"`
+}
+type translationDraft struct {
+	sourceLookup
+	translationInput
+}
+
+func (s *server) mcpSource(ctx context.Context, _ *mcp.CallToolRequest, in sourceLookup) (*mcp.CallToolResult, articleDocument, error) {
+	c := ctx.Value(tokenKey{}).(credential)
+	src, err := s.translationSource(ctx, c, in.Slug, 0)
+	return nil, src.articleDocument, toolError(err)
+}
+func (s *server) mcpTranslation(ctx context.Context, _ *mcp.CallToolRequest, in translationDraft) (*mcp.CallToolResult, translationReceipt, error) {
+	c := ctx.Value(tokenKey{}).(credential)
+	if err := s.mcpCanWrite(ctx, c); err != nil {
+		return nil, translationReceipt{}, toolError(err)
+	}
+	out, err := s.saveTranslation(ctx, c, in.Slug, in.translationInput)
+	return nil, out, toolError(err)
+}
+func (s *server) mcpCanWrite(ctx context.Context, c credential) error {
+	if c.scope != "draft" && c.scope != "publish" {
+		return forbidden
+	}
+	if s.publicInstance() {
+		return s.limit(ctx, c.user.ID)
+	}
+	return nil
 }
 func (s *server) mcpWrite(ctx context.Context, d draftFields, slug string, version int, key string) (*mcp.CallToolResult, draftReceipt, error) {
 	c := ctx.Value(tokenKey{}).(credential)
-	if c.scope != "draft" && c.scope != "publish" {
-		return nil, draftReceipt{}, toolError(forbidden)
+	if err := s.mcpCanWrite(ctx, c); err != nil {
+		return nil, draftReceipt{}, toolError(err)
 	}
-	if s.publicInstance() {
-		if err := s.limit(ctx, c.user.ID); err != nil {
-			return nil, draftReceipt{}, toolError(err)
-		}
-	}
-	doc := document.Document{Metadata: document.Metadata{Title: d.Title, Description: d.Description, Tags: d.Tags, Related: d.Related}, Body: d.Body}
+	doc := document.Document{Metadata: document.Metadata{Title: d.Title, Description: d.Description, Language: d.Language, Tags: d.Tags, Related: d.Related}, Body: d.Body}
 	v, err := s.writeArticle(ctx, c.user, slug, submission{Document: doc, Status: "draft", Version: version}, true, key)
 	if err != nil {
 		return nil, draftReceipt{}, toolError(err)

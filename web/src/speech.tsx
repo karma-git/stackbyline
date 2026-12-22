@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { Headphones } from "lucide-react";
-import { mutate, useData, type Article } from "./api";
+import {
+  mutate,
+  useData,
+  type Article,
+  type Language,
+  languageLabel as labels,
+} from "./api";
 import { Button } from "./ui";
 
-type Language = "ru" | "en";
 type Track = {
   lang: Language;
   version: number;
@@ -11,7 +16,6 @@ type Track = {
   url?: string;
   error?: string;
 };
-const labels = { ru: "Русский", en: "English" };
 
 function isPending(tracks: Track[]) {
   return tracks.some((track) => track.state === "queued");
@@ -66,11 +70,7 @@ export function Speech({
   const path = "articles/" + article.slug + "/speech";
   const { data, error } = useData<Track[]>(path, isPending);
   const [selected, setSelected] = useState<Language>();
-  const tracks = (data ?? []).filter(
-    (t) =>
-      t.version ===
-      (t.lang === "ru" ? article.version : article.english?.version),
-  );
+  const tracks = (data ?? []).filter((t) => t.version === article.version);
   const ready = tracks.filter((t) => t.state === "ready" && t.url);
   const active =
     ready.find((t) => t.lang === (selected ?? preferred)) ?? ready[0];

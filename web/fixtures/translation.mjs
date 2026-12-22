@@ -9,10 +9,17 @@ createServer(async (req, res) => {
   for await (const chunk of req) raw += chunk;
   const { messages } = JSON.parse(raw);
   const input = JSON.parse(messages[1].content);
+  const reverse = messages[0].content.includes(
+    "English technical prose into Russian",
+  );
   const segments = input.segments.map((text) =>
-    text.includes("TestRU")
-      ? "TestEnglish" + text.split("TestRU").at(-1)
-      : "Translated passage",
+    reverse
+      ? text.includes("TestEN")
+        ? "Перевод" + text.split("TestEN").at(-1)
+        : "Переведённый текст"
+      : text.includes("TestRU")
+        ? "TestEnglish" + text.split("TestRU").at(-1)
+        : "Translated passage",
   );
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(

@@ -25,7 +25,9 @@ The server reads each setting at startup. Explicit CLI flags override environmen
 
 Start with the [private OIDC and MCP example](../stackbyline.example.yaml). Supply `DATABASE_URL` and `OIDC_CLIENT_SECRET` separately. This profile needs no NATS or external browser assets. The [operator guide](operations.md#конфигурация-инстанса) lists outgoing requests, Compose and Helm settings.
 
-Translation and narration share one [job queue](jobs.md). Set `QUEUE_DRIVER=postgres` to use the application database directly, `nats` for JetStream or `kafka` for a dedicated Kafka topic and consumer group over TLS. Without an explicit driver, a configured `NATS_URL` keeps JetStream enabled for jobs. Compose supplies this URL even without the `jobs` profile.
+Set `ENABLE_MANUAL_TRANSLATION=true` for [reviewed Russian and English translations](authoring.md#загрузка-перевода) without a model. `ENABLE_TRANSLATION=true` includes manual uploads and starts generation for **both** Russian and English originals. Before migration 018, stop old servers and workers, back up PostgreSQL and review the [provider and upgrade instructions](jobs.md#смена-драйвера-и-мониторинг).
+
+Automatic translation and narration share one [job queue](jobs.md). Set `QUEUE_DRIVER=postgres` to use the application database directly, `nats` for JetStream or `kafka` for a dedicated Kafka topic and consumer group over TLS. Without an explicit driver, a configured `NATS_URL` keeps JetStream enabled for jobs. Compose supplies this URL even without the `jobs` profile.
 
 To customize both light and dark modes, copy [theme.example.yaml](../theme.example.yaml) and point `--brand-theme`, `BRAND_THEME` or `brand_theme` at the file. The server checks the text, link and button contrast pairs at startup and with `--check-config`. The [branding guide](operations.md#оформление-инстанса) covers local WOFF2 fonts, SVG logos and favicons, and Helm's `themeConfigMap`.
 
@@ -113,7 +115,7 @@ The detailed operator notes are in Russian.
 - [0006 — Code-aware article search and notes in VS Code and Zed (proposed)](adr/0006-ide-integrations.md)
 - [0007 — Validating Git articles in editors, the CLI, CI and Stackbyline (opt-in v1)](adr/0007-git-article-validation.md)
 - [0008 — Mirroring Stackbyline publications to GitLab (opt-in pilot)](adr/0008-git-mirroring.md)
-- [0010 — Bidirectional article translations and manual drafts (proposed)](adr/0010-article-translations.md)
+- [0010 — Bidirectional article translations and manual drafts (pilot)](adr/0010-article-translations.md)
 
 ### Background jobs
 

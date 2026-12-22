@@ -66,7 +66,7 @@ test("suggests schema fields only inside initial frontmatter and scopes related 
   );
   const keys = (line, character) =>
     fields(doc, { line, character }).map((x) => x.key);
-  assert.deepEqual(keys(2, 2), ["description", "tags"]);
+  assert.deepEqual(keys(2, 2), ["description", "language", "tags"]);
   assert.deepEqual(keys(7, 4), ["path", "symbol"]);
   assert.deepEqual(keys(1, 8), []);
   assert.deepEqual(keys(11, 0), []);

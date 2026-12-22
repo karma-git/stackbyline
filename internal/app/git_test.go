@@ -129,6 +129,26 @@ func TestGitPublication(t *testing.T) {
 	pausedAdmin.call(t, "POST", fmt.Sprintf("/api/articles/%d/archive", a.ID), nil, 404)
 	pausedAdmin.call(t, "DELETE", fmt.Sprintf("/api/comments/%d", commentID), nil, 404)
 	mustContain(t, reader.call(t, "GET", api, nil, 200), "still here", true)
+	// Both Git originals schedule a translation. Replacing just the English
+	// article's pending job must leave the Russian article's delivery intact.
+	const second = "/api/articles/second/translation"
+	mustContain(t, owner.call(t, "GET", second+"?source=1", nil, 200), `"body":"English"`, true)
+	checkJobs(t, s, `SELECT count(*)=2 AND count(*) FILTER(WHERE lang='ru')=1 FROM editorial_jobs WHERE kind='translation' AND state='queued'`)
+	ru := object{"version": 1, "language": "ru", "title": "Вторая", "body_md": "Английский"}
+	g.beforeRead = func() { t.Fatal("unauthorized or stale upload contacted Git") }
+	anon.login(t, "noah").call(t, "PUT", second, ru, 403)
+	ru["version"] = 2
+	owner.call(t, "PUT", second, ru, 409)
+	ru["version"] = 1
+	g.beforeRead = nil
+	g.offline = true
+	owner.call(t, "PUT", second, ru, 503)
+	g.offline = false
+	owner.call(t, "PUT", second, ru, 200)
+	g.offline = true
+	owner.call(t, "POST", second+"/approve", object{"version": 1}, 200)
+	mustContain(t, reader.call(t, "GET", "/api/articles/second/export?lang=ru", nil, 200), "Английский", true)
+	g.offline = false
 	runTwice(t, s, nextJob(t, s))
 	if tr.calls != 1 {
 		t.Fatal(tr.calls)
@@ -228,7 +248,7 @@ func TestBackfillGitHTML(t *testing.T) {
 	// Simulate data written with 011, before HTML was persisted.
 	clearHTML := func() {
 		t.Helper()
-		if _, err := pool.Exec(ctx, "UPDATE articles SET body_html='' WHERE slug='legacy'"); err != nil {
+		if _, err := pool.Exec(ctx, "UPDATE articles SET body_html='',language='und' WHERE slug='legacy'"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -254,6 +274,7 @@ func TestBackfillGitHTML(t *testing.T) {
 		}
 	}
 	backfill()
+	checkJobs(t, s, `SELECT language='en' FROM articles WHERE slug='legacy'`)
 	g.beforeRead = func() { t.Fatal("unexpected Git read on repeat") }
 	backfill()
 	mustContain(t, guest.call(t, "GET", "/article/legacy", nil, 200), "<strong>original</strong>", true)
