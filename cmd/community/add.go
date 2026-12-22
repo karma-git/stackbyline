@@ -48,6 +48,7 @@ func add(args []string, in io.Reader, out io.Writer) error {
 	export := flags.Bool("export", false, "write portable Markdown to stdout without contacting Stackbyline")
 	title := flags.String("title", "", "article title (overrides YAML)")
 	description := flags.String("description", "", "short summary (overrides YAML)")
+	language := flags.String("language", "", "original language (ru or en), default auto-detect")
 	tags := flags.String("tags", "", "comma-separated tags (replace YAML tags)")
 	body := flags.String("body", "", "inline Markdown body instead of a file or stdin")
 	flags.Usage = func() {
@@ -100,6 +101,9 @@ Each remote call creates a new article. Use community publish -slug SLUG -versio
 	}
 	if set["description"] {
 		d.Description = *description
+	}
+	if set["language"] {
+		d.Language = *language
 	}
 	if set["tags"] {
 		d.Tags = nil

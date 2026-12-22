@@ -27,6 +27,7 @@ func codeCommand(args []string, in io.Reader, out io.Writer) error {
 	flags.StringVar(&ref.Path, "path", "", "repository-relative file path")
 	flags.StringVar(&ref.Symbol, "symbol", "", "one exact symbol")
 	if args[0] == "find" {
+		flags.StringVar(&language, "lang", "", "prefer ru or en when available")
 		flags.StringVar(&query, "query", "", "words to search for in articles")
 		flags.BoolVar(&asJSON, "json", false, "return JSON instead of terminal links")
 	} else {
@@ -47,17 +48,19 @@ func codeCommand(args []string, in io.Reader, out io.Writer) error {
 		}
 	}
 	if args[0] == "find" {
-		return find(out, ref, query, asJSON)
+		return find(out, ref, query, language, asJSON)
 	}
 	return note(out, in, ref, language)
 }
 
 type match struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Slug        string `json:"slug"`
-	URL         string `json:"url"`
-	English     bool   `json:"en_match,omitempty"`
+	Title          string `json:"title"`
+	Description    string `json:"description"`
+	Slug           string `json:"slug"`
+	URL            string `json:"url"`
+	English        bool   `json:"en_match,omitempty"`
+	Language       string `json:"language,omitempty"`
+	SourceLanguage string `json:"source_language,omitempty"`
 }
 
 var validSlug = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -66,12 +69,18 @@ func singleLine(s string) string {
 	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }), " ")
 }
 
-func find(out io.Writer, ref document.CodeRef, query string, asJSON bool) error {
+func find(out io.Writer, ref document.CodeRef, query, language string, asJSON bool) error {
 	query = strings.TrimSpace(query)
 	if (query == "" && ref.Path == "") || len(query) > 256 {
 		return errors.New("provide --path and a repository, or a search query of up to 256 bytes")
 	}
 	q := url.Values{}
+	if language != "" {
+		if !articleLanguage(language) {
+			return errors.New("--lang must be ru or en")
+		}
+		q.Set("lang", language)
+	}
 	if query != "" {
 		q.Set("q", query)
 	}
@@ -102,7 +111,9 @@ func find(out io.Writer, ref document.CodeRef, query string, asJSON bool) error 
 		}
 		m.Title, m.Description = singleLine(m.Title), singleLine(m.Description)
 		m.URL = res.Request.URL.ResolveReference(&url.URL{Path: "/article/" + m.Slug}).String()
-		if m.English {
+		if articleLanguage(m.Language) && m.Language != m.SourceLanguage {
+			m.URL += "?lang=" + m.Language
+		} else if m.English {
 			m.URL += "?lang=en"
 		}
 	}

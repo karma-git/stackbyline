@@ -17,15 +17,17 @@ import (
 	"github.com/karma-git/stackbyline/internal/document"
 )
 
-const usage = `community add [--publish | --export] [--title TITLE] [--description TEXT] [--tags go,db] [FILE.md | - | --body TEXT]
-community find [--repository team/project --path FILE [--symbol NAME]] [--query TEXT] [--json]
+const usage = `community add [--publish | --export] [--title TITLE] [--description TEXT] [--language ru|en] [--tags go,db] [FILE.md | - | --body TEXT]
+community find [--repository team/project --path FILE [--symbol NAME]] [--query TEXT] [--lang ru|en] [--json]
 community note [--repository team/project --path FILE [--symbol NAME]] [--language LANG] < selection > note.md
 community check FILE.md
 community check --git [--json] FILE.md|DIRECTORY
 community check --git [--json] --path articles/FILE.md -
 community preview FILE.md > preview.html
 community zed file|symbol|search|note|check|preview|draft
-community pull [--edit] SLUG > FILE.md
+community pull [--edit | --lang ru|en] SLUG > FILE.md
+community translation pull --slug SLUG [--source] > FILE.md
+community translation --slug SLUG --version N --language ru|en FILE.md
 community revision -slug SLUG -version N FILE.md
 community draft [-slug SLUG -version N] FILE.md
 community publish [-slug SLUG -version N] FILE.md
@@ -52,6 +54,8 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	case "-h", "--help", "help":
 		_, err := fmt.Fprintln(out, usage)
 		return err
+	case "translation":
+		return translationCommand(args[1:], in, out)
 	case "add":
 		return add(args[1:], in, out)
 	case "find", "note":
@@ -65,10 +69,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return errors.New(usage)
 	}
 	flags := flag.NewFlagSet("community "+args[0], flag.ContinueOnError)
-	var slug string
+	var slug, language string
 	var version int
 	var editing bool
 	if args[0] == "pull" {
+		flags.StringVar(&language, "lang", "", "published language (ru or en)")
 		flags.BoolVar(&editing, "edit", false, "pull latest private working copy as the author")
 	}
 	if args[0] == "draft" || args[0] == "publish" || args[0] == "revision" {
@@ -83,7 +88,19 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return errors.New(usage)
 	}
 	if args[0] == "pull" {
-		return request(out, "GET", flags.Arg(0), nil, editing)
+		query := ""
+		if editing {
+			if language != "" {
+				return errors.New("choose --edit or --lang")
+			}
+			query = "?edit=1"
+		} else if language != "" {
+			if !articleLanguage(language) {
+				return errors.New("--lang must be ru or en")
+			}
+			query = "?lang=" + language
+		}
+		return request(out, "GET", flags.Arg(0), nil, query)
 	}
 	if (flags.NFlag() > 0 || args[0] == "revision") && (slug == "" || version <= 0) {
 		return errors.New("updates require both -slug and a positive -version")
@@ -119,10 +136,10 @@ func save(out io.Writer, d document.Document, slug string, version int, status s
 	if err != nil {
 		return err
 	}
-	return request(out, method, slug, b, false)
+	return request(out, method, slug, b, "")
 }
 
-func request(out io.Writer, method, slug string, b []byte, editing bool) error {
+func request(out io.Writer, method, slug string, b []byte, query string) error {
 	path := "/api/articles"
 	if slug != "" {
 		if strings.ContainsAny(slug, "/.") {
@@ -131,10 +148,7 @@ func request(out io.Writer, method, slug string, b []byte, editing bool) error {
 		path += "/" + url.PathEscape(slug)
 	}
 	if method == "GET" {
-		path += "/export"
-		if editing {
-			path += "?edit=1"
-		}
+		path += "/export" + query
 	}
 	res, err := remote(method, path, b)
 	if err != nil {

@@ -29,7 +29,7 @@ func zed(args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return find(out, document.CodeRef{}, line, false)
+		return find(out, document.CodeRef{}, line, "", false)
 	case "file", "symbol", "note":
 		ref := document.CodeRef{
 			Repository: os.Getenv("COMMUNITY_REPOSITORY"),
@@ -58,7 +58,7 @@ func zed(args []string, in io.Reader, out io.Writer) error {
 			}
 			return zedFile(out, ".md", &data)
 		}
-		return find(out, ref, "", false)
+		return find(out, ref, "", "", false)
 	case "check", "preview", "draft":
 		file := os.Getenv("ZED_FILE")
 		ext := strings.ToLower(filepath.Ext(file))
