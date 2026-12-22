@@ -136,6 +136,16 @@ LOAD_DURATION=30m go test -count=1 -timeout 40m -run '^TestReadLoad$' -v ./inter
 `web/fixtures/translation.mjs`, демонстрационные учётные записи и синтетические статьи.
 Тест Playwright создаёт черновик через MCP и открывает ссылку на редактор. Ещё один тест запускает
 реальный CLI, проверяет перевод в браузере, поиск после подтверждения и общие комментарии.
+Сценарии `translation.spec.ts` проходят оба направления, замену одобренного текста и переход из поиска. Для проверки только ручной загрузки запустите демо с `ENABLE_MANUAL_TRANSLATION=true` и `ENABLE_TRANSLATION=false` и выполните `TEST_MANUAL_TRANSLATION=1 npm --prefix web test -- translation.spec.ts`.
+
+Для проверки CLI с реальным сервером и отдельной тестовой БД задайте `TEST_DATABASE_URL` и выполните следующие команды.
+
+```sh
+go build -o bin/community ./cmd/community
+STACKBYLINE_TEST_CLI="$PWD/bin/community" go test -race -count=1 -run 'Translation|UploadFences|AdminPublish' ./internal/app
+```
+
+Тест миграции восстанавливает прежнюю схему, добавляет одобренный и ожидающие варианты, переносит озвучку и повторяет обновление. Проверки доступа охватывают роли, токены, REST, MCP, Git и ответ воркера после ручной загрузки.
 
 Для отдельного теста воспроизведения см. [проверку аудио](jobs.md#локальная-проверка).
 Тестовая сборка подставляет локальный синтез речи через espeak-ng и ffmpeg, проверяет смену языка
