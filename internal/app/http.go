@@ -189,10 +189,14 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 				return err
 			}
 		}
+		imports, err := s.importConnections(r.Context(), u)
+		if err != nil {
+			return err
+		}
 		return reply(w, object{
 			"user": user, "logins": s.logins, "features": features,
 			"brand": s.brand, "privacy": s.PrivacyFile != "",
-			"git_imports": len(s.importConnections(u)) != 0,
+			"git_imports": len(imports) != 0,
 			// Preserve the original session keys for existing clients.
 			"demo": features["demo"], "ranking": features["ranking"], "public": features["public_read"],
 			"translation": features["translation"], "speech": features["speech"],

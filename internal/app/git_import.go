@@ -23,7 +23,36 @@ func renderGitHTML(body string) (string, error) {
 	return html, err
 }
 
-func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha string, result *importResult) error {
+// Provider reads can take seconds. Recheck the actor and lock the identity
+// and role in the same transaction that writes this file.
+func (a importActor) lockRole(ctx context.Context, tx pgx.Tx, c *gitConnection) (string, error) {
+	var role string
+	var err error
+	if c.Author == gitpublish.MergeRequestAuthor {
+		err = tx.QueryRow(ctx, `SELECT u.role FROM users u JOIN identities i ON i.user_id=u.id
+ WHERE u.id=$1 AND i.issuer=$2 AND i.subject=$3 FOR SHARE`, a.id, c.IdentityIssuer, a.subject).Scan(&role)
+		if err == pgx.ErrNoRows {
+			return "", unknownMRAuthor
+		}
+	} else {
+		err = tx.QueryRow(ctx, "SELECT role FROM users WHERE id=$1 FOR SHARE", a.id).Scan(&role)
+		if err == pgx.ErrNoRows {
+			return "", forbidden
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if role == "admin" || role == "author" {
+		return role, nil
+	}
+	if c.Author == gitpublish.MergeRequestAuthor {
+		return "", deniedMRAuthor
+	}
+	return "", forbidden
+}
+
+func (s *server) importFile(ctx context.Context, c *gitConnection, actor importActor, n int64, sha string, result *importResult) error {
 	file := result.Path
 	source := c.Source()
 	const receipt = `SELECT a.slug,i.version FROM git_imports i JOIN articles a ON a.id=i.article_id
@@ -114,27 +143,33 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha 
 			return problem{409, "concurrent import; retry this merge"}
 		}
 
-		var role string
-		if err = tx.QueryRow(ctx, "SELECT role FROM users WHERE id=$1 FOR SHARE", c.Author).Scan(&role); err != nil && err != pgx.ErrNoRows {
+		role, err := actor.lockRole(ctx, tx, c)
+		if err != nil {
 			return err
 		}
-		if role != "admin" && role != "author" {
-			return forbidden
-		}
+		owner := actor.id
 		var oldHash string
 		if id != 0 {
-			err = tx.QueryRow(ctx, `SELECT id,slug,version,git_source->>'hash' FROM articles
-    WHERE id=$1 AND author_id=$2 AND status='published' AND git_source->>'source'=$3 AND git_source->>'path'=$4 FOR UPDATE`, id, c.Author, source, file).Scan(&out.ID, &out.Slug, &out.Version, &oldHash)
+			err = tx.QueryRow(ctx, `SELECT id,slug,version,git_source->>'hash',author_id FROM articles
+    WHERE id=$1 AND status='published' AND git_source->>'source'=$2 AND git_source->>'path'=$3 FOR UPDATE`, id, source, file).Scan(&out.ID, &out.Slug, &out.Version, &oldHash, &owner)
 			if err == pgx.ErrNoRows {
 				return problem{409, "article archived or source changed"}
 			}
 			if err != nil {
 				return err
 			}
+			if owner != actor.id {
+				if c.Author != gitpublish.MergeRequestAuthor {
+					return problem{409, "article archived or source changed"}
+				}
+				if role != "admin" {
+					return foreignArticle
+				}
+			}
 		}
 		if ref.Hash == oldHash {
 			status = "unchanged"
-		} else if err = s.publishGit(ctx, tx, c.Author, &out, ref, d, html); err != nil {
+		} else if err = s.publishGit(ctx, tx, owner, actor.id, &out, ref, d, html); err != nil {
 			return err
 		}
 		var receipt int64
@@ -142,7 +177,7 @@ func (s *server) importFile(ctx context.Context, c *gitConnection, n int64, sha 
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, saveImportResult, source, file, sha, n, c.Author, status, "", 0, 0, receipt)
+		_, err = tx.Exec(ctx, saveImportResult, source, file, sha, n, actor.id, status, "", 0, 0, receipt)
 		return err
 	})
 	if err == nil {
@@ -158,7 +193,7 @@ const gitIndex = `setweight(to_tsvector('simple',$2),'A') ||
  setweight(to_tsvector('simple',array_to_string($4::text[],' ')),'A') ||
  setweight(to_tsvector('simple',$3),'B') || setweight(to_tsvector('simple',$6),'C')`
 
-func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *saved, ref gitRef, d document.Document, html string) error {
+func (s *server) publishGit(ctx context.Context, tx pgx.Tx, owner, editor int64, out *saved, ref gitRef, d document.Document, html string) error {
 	var err error
 	if out.ID == 0 {
 		slug := articlecheck.Slug(ref.Path)
@@ -167,7 +202,7 @@ func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *save
 		}
 		err = tx.QueryRow(ctx, `INSERT INTO articles(author_id,title,description,tags,git_source,body_md,body_html,search,slug,related,status,published_at)
    VALUES($1,$2,$3,$4,$5,'',$7,`+gitIndex+`,$8,$9,'published',now()) ON CONFLICT(slug) DO NOTHING RETURNING id,slug,version`,
-			uid, d.Title, d.Description, d.Tags, ref, d.Body, html, slug, d.Related).Scan(&out.ID, &out.Slug, &out.Version)
+			owner, d.Title, d.Description, d.Tags, ref, d.Body, html, slug, d.Related).Scan(&out.ID, &out.Slug, &out.Version)
 		if err == pgx.ErrNoRows {
 			return problem{409, "article address already taken"}
 		}
@@ -178,10 +213,10 @@ func (s *server) publishGit(ctx context.Context, tx pgx.Tx, uid int64, out *save
 	if err != nil {
 		return err
 	}
-	if err = linkPublishedAssets(ctx, tx, out.ID, uid, html); err != nil {
+	if err = linkPublishedAssets(ctx, tx, out.ID, owner, html); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO article_revisions(article_id,version,editor_id,document) VALUES($1,$2,$3,$4)`, out.ID, out.Version, uid, struct {
+	_, err = tx.Exec(ctx, `INSERT INTO article_revisions(article_id,version,editor_id,document) VALUES($1,$2,$3,$4)`, out.ID, out.Version, editor, struct {
 		document.Metadata
 		Git gitRef `json:"git"`
 	}{d.Metadata, ref})

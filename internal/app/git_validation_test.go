@@ -98,7 +98,7 @@ func TestGitResultAccessAndDisconnect(t *testing.T) {
 	}
 	g.beforeRead = nil
 	// A delayed failure must never replace a receipt from a parallel delivery.
-	if err := s.recordFailures(t.Context(), conn, 12, g.merge.SHA, []importResult{{Path: files[0], Status: "late failure"}}); err != nil {
+	if err := s.recordFailures(t.Context(), conn, 2, 12, g.merge.SHA, []importResult{{Path: files[0], Status: "late failure"}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []client{owner, admin} {

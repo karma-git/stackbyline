@@ -35,8 +35,8 @@ paths:
   /api/git/imports:
     get:
       tags: [Git publishing]
-      summary: List per-file results for assigned authors and administrators
-      description: Requires a browser session and an active Git connection. Results are ordered by first import attempt, newest first. Retries update the outcome for the same source, path and SHA.
+      summary: List per-file Git import results for authors and administrators
+      description: Requires a browser session and an active Git connection. On shared GitLab connections, authors see their own MR attempts. Only administrators see unmapped attempts. Results are ordered by first import attempt, newest first. Retries update the outcome for the same source, path and SHA.
       parameters:
       - {name: before, in: query, schema: {type: integer, format: int64, minimum: 1}}
       responses:
