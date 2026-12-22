@@ -57,6 +57,8 @@ For [self-managed GitLab](git-publishing.md#gitlab-self-managed), set the connec
 
 Run `community check --git articles/` from the root of your content repository. The command checks article URLs, links and the sanitized preview offline. After merging, open **Account → Git imports** for each file's outcome. See [opt-in v1 validation and CI](git-publishing.md#строгая-проверка-v1).
 
+For [GitLab mirrors](git-publishing.md#зеркало-в-gitlab), add a separate `mode: mirror` connection with a dedicated directory and a project token with `read_api` and `write_repository`. Authors select a verified commit address under **Your Git profile** on `/git-imports?view=mirrors`. Publishing local Markdown queues a direct push. Publishing again replaces edits to managed files. Archiving or unpublishing removes the current file while preserving Git history. Administrators can preview a batch before syncing older articles.
+
 ## Explore the REST API
 
 Open **API docs** in the footer or account menu, or go to `/docs`. Download the specification at `/openapi.yaml`. The app serves Swagger UI locally. Public sites and the local demo allow anonymous access to the reference. Private installations require a session.
@@ -110,8 +112,8 @@ The detailed operator notes are in Russian.
 - [0005 — GitHub and GitLab publishing after merge (proposed)](adr/0005-git-publishing.md)
 - [0006 — Code-aware article search and notes in VS Code and Zed (proposed)](adr/0006-ide-integrations.md)
 - [0007 — Validating Git articles in editors, the CLI, CI and Stackbyline (opt-in v1)](adr/0007-git-article-validation.md)
-- [0008 — Mirroring Stackbyline publications to GitLab (proposed)](adr/0008-git-mirroring.md)
+- [0008 — Mirroring Stackbyline publications to GitLab (opt-in pilot)](adr/0008-git-mirroring.md)
 
 ### Background jobs
 
-- [0009 — Delivering background jobs through PostgreSQL, NATS JetStream or Kafka (proposed)](adr/0009-job-queues.md)
+- [0009 — Delivering background jobs through PostgreSQL, NATS JetStream or Kafka](adr/0009-job-queues.md)

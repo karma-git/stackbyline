@@ -50,10 +50,11 @@ In [VS Code](editors/vscode) or [Zed](editors/zed), look up articles for a file 
 | Readers | Full-text search, topic feeds, bookmarks, article discussions and author profiles |
 | [Stackbyline Reader](docs/reader.md) | Expo app for iOS and Android with code highlighting, background narration, offline articles and local bookmarks |
 | Teams | Private access through OIDC or Okta, group checks, moderation and an audit log |
+| [Git publishing](docs/git-publishing.md) | Import merged Markdown from GitHub or GitLab and optionally mirror portal publications to a separate GitLab directory |
 | Public blogs | Server-rendered articles, RSS, Google, GitHub and Telegram sign-in |
 | Editors and tools | CLI, [Swagger UI](docs/README.md#explore-the-rest-api) at `/docs`, [OpenAPI](docs/openapi.yaml), optional [MCP tools](docs/mcp.md) for search and drafting |
 
-A Go server embeds the React frontend. PostgreSQL handles storage and search. Uploaded media lives on a separate volume. Translation and narration use [PostgreSQL, NATS JetStream or Kafka](docs/jobs.md) for job delivery. Optional features default to off. Configure the instance through CLI flags, environment variables or a [static YAML file](stackbyline.example.yaml), in that order of precedence. See the [operator guide](docs/README.md#configure-an-instance) for upgrade instructions.
+A Go server embeds the React frontend. PostgreSQL handles storage and search. Uploaded media lives on a separate volume. GitLab mirrors, translation and narration use [PostgreSQL, NATS JetStream or Kafka](docs/jobs.md) for job delivery. Optional features default to off. Configure the instance through CLI flags, environment variables or a [static YAML file](stackbyline.example.yaml), in that order of precedence. See the [operator guide](docs/README.md#configure-an-instance) for upgrade instructions.
 
 ## Project notes
 
