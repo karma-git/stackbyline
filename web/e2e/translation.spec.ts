@@ -6,7 +6,7 @@ test("publish RU with CLI, review English and share a discussion", async ({
 }) => {
   test.skip(
     process.env.RELAY_LOCAL_PILOT !== "true",
-    "requires local JetStream and synthetic translation endpoint",
+    "requires a job worker and synthetic translation endpoint",
   );
   await page.goto("/");
   await page.getByRole("button", { name: /Maya Chen/ }).click();
