@@ -81,6 +81,7 @@ func TestGitPublication(t *testing.T) {
 	comments := fmt.Sprintf("/api/articles/%d/comments", a.ID)
 	reader.call(t, "POST", comments, object{"body": "still here"}, 200)
 	owner.call(t, "PUT", api, object{"title": "attempt", "body": "attempt", "status": "published", "version": 1}, 409)
+	admin.call(t, "PUT", api, object{"title": "attempt", "body": "attempt", "status": "published", "version": 1}, 409)
 	owner.call(t, "PUT", api, object{"title": "attempt", "body": "attempt", "status": "revision", "version": 1}, 409)
 	owner.call(t, "GET", api+"?edit=1", nil, 404)
 	mustContain(t, reader.call(t, "GET", api+"/export", nil, 200), "**pooltuning**", true)

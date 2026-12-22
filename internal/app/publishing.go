@@ -87,6 +87,7 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var previous string
+		owner := uid
 		args := []any{uid, in.Title, in.Description, in.Tags, in.Body, html, in.Status, in.Related}
 		if slug == "" {
 			if in.Version != 0 {
@@ -129,10 +130,14 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			}
 		} else {
 			out.Slug = slug
+			// A publishing administrator may replace the live local version.
+			// Even a guessed version must never discard someone's working copy.
 			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,related=$8,
     published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=coalesce(pending_version,version)+1,pending_version=NULL
-    WHERE git_source IS NULL AND author_id=$1 AND slug=$9 AND coalesce(pending_version,version)=$10 AND status<>'archived' AND (NOT $11::boolean OR status='draft')
-    RETURNING id,version,old.status`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version, &previous)
+    WHERE git_source IS NULL AND slug=$9 AND coalesce(pending_version,version)=$10 AND status<>'archived' AND (NOT $11::boolean OR status='draft')
+    AND (author_id=$1 OR ($7='published' AND status='published' AND pending_version IS NULL
+      AND EXISTS(SELECT FROM users WHERE id=$1 AND role='admin')))
+    RETURNING id,version,old.status,author_id`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version, &previous, &owner)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
@@ -145,8 +150,23 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 				return err
 			}
 		}
+		if owner != uid {
+			// Editing a publication grants no access to the owner's other uploads.
+			for _, m := range embedded.FindAllStringSubmatch(html, -1) {
+				var linked bool
+				if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM article_assets WHERE article_id=$1 AND asset_id=$2)", out.ID, m[1]).Scan(&linked); err != nil {
+					return err
+				}
+				if !linked {
+					return problem{422, "Admin edits can only reuse attachments already linked to this article"}
+				}
+			}
+			if err = s.q.WithTx(tx).Audit(ctx, db.AuditParams{Actor: uid, Action: "edit_article", Target: out.ID}); err != nil {
+				return err
+			}
+		}
 		if !pending && in.Status == "published" {
-			err = linkPublishedAssets(ctx, tx, out.ID, uid, html)
+			err = linkPublishedAssets(ctx, tx, out.ID, owner, html)
 		} else {
 			err = linkAssets(ctx, tx, out.ID, uid, html, !pending)
 		}
@@ -167,7 +187,9 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			}
 		}
 		if s.Translator != nil && in.Status == "published" && translation.IsRussian(in.Document) {
-			out.TranslationURL = s.Origin + "/translations/" + out.Slug
+			if owner == uid {
+				out.TranslationURL = s.Origin + "/translations/" + out.Slug
+			}
 			return enqueue(ctx, tx, translationJob(out.ID, out.Version))
 		}
 		return err

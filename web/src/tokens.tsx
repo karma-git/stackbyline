@@ -24,6 +24,8 @@ export function Tokens() {
           Read allows pulling articles you can access. Draft adds writing
           private drafts. Publish also allows creating and updating your own
           drafts and articles.
+          {user.role === "admin" &&
+            " Your Publish token can also update other authors’ published local articles via the API. These edits are audited."}
         </p>
         <div className="my-5 flex flex-wrap gap-3">
           <select

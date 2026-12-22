@@ -740,8 +740,8 @@ paths:
                 $ref: '#/components/schemas/Error'
     put:
       tags: [Articles]
-      summary: Replace own article using current version. A stale version returns
-        409
+      summary: Replace a local article using the current version
+      description: An administrator using a session or Publish token can also update another author's published local article with status published. The owner stays the same. The administrator is recorded in the revision and audit log. Only existing attachments can be reused. Private drafts, pending edits and Git originals remain protected.
       security:
       - session: []
       - token: []
@@ -765,6 +765,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Saved'
+        '409': {description: Stale version, unavailable article or protected working copy}
+        '422': {description: Invalid article or attachment}
         default:
           description: Access denied, validation error, version conflict or server
             error
