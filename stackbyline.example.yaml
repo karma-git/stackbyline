@@ -20,3 +20,13 @@ enable_mcp: true
 # enable_reader: true
 # enable_gravatar: true
 # enable_git: true  # also provide GIT_CONNECTIONS
+# Optional job delivery for translation and speech. See docs/jobs.md.
+# queue_driver: postgres  # use even if Compose provides NATS_URL
+# queue_driver: kafka
+# kafka_brokers: ["kafka-1.internal:9093", "kafka-2.internal:9093"]
+# kafka_topic: engineering.jobs
+# kafka_consumer_group: engineering.workers
+# kafka_tls_ca_file: /run/secrets/kafka-ca.pem
+# kafka_sasl_mechanism: SCRAM-SHA-512
+# kafka_sasl_username: stackbyline
+# kafka_sasl_password_file: /run/secrets/kafka-password

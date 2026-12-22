@@ -8,7 +8,7 @@
 export TEST_DATABASE_URL='postgres://localhost/relay_test?sslmode=disable'
 make build
 go vet ./...
-go test -count=1 -race ./...
+go test -count=1 -race -p=1 ./...
 helm lint deploy/helm
 ```
 
@@ -117,7 +117,9 @@ LOAD_DURATION=30m go test -count=1 -timeout 40m -run '^TestReadLoad$' -v ./inter
 
 ## Сценарии с дополнительными функциями
 
-CI использует одноразовый NATS JetStream, локальный ответ Chat Completions из
+В [проверке очередей](jobs.md#локальная-проверка) CI запускает PostgreSQL, одноразовый NATS JetStream и Kafka с TLS и SCRAM. Пакеты Go обращаются к тестовому JetStream последовательно через `-p=1`. Проверяются дубликаты, истечение аренды, передача раздела после коммита БД, отложенные повторы и смена драйвера.
+
+Для браузера CI использует локальный ответ Chat Completions из
 `web/fixtures/translation.mjs`, демонстрационные учётные записи и синтетические статьи.
 Тест Playwright создаёт черновик через MCP и открывает ссылку на редактор. Ещё один тест запускает
 реальный CLI, проверяет перевод в браузере, поиск после подтверждения и общие комментарии.

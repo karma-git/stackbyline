@@ -13,6 +13,12 @@
 | `--enable-comments=false` | `ENABLE_COMMENTS=false` | `enable_comments: false` |
 | `--media-quota-bytes=5000000` | `MEDIA_QUOTA_BYTES=5000000` | `media_quota_bytes: 5000000` |
 | `--brand-theme=/branding/theme.yaml` | `BRAND_THEME=/branding/theme.yaml` | `brand_theme: /branding/theme.yaml` |
+| `--queue-driver=kafka` | `QUEUE_DRIVER=kafka` | `queue_driver: kafka` |
+| `--kafka-brokers=k1:9093,k2:9093` | `KAFKA_BROKERS=k1:9093,k2:9093` | `kafka_brokers: ["k1:9093", "k2:9093"]` |
+| `--kafka-topic=team.jobs` | `KAFKA_TOPIC=team.jobs` | `kafka_topic: team.jobs` |
+| `--kafka-consumer-group=team.workers` | `KAFKA_CONSUMER_GROUP=team.workers` | `kafka_consumer_group: team.workers` |
+
+Драйвер [фоновых заданий](jobs.md#выбор-очереди) выбирается для всего инстанса. Без явного выбора используется JetStream при непустом `NATS_URL` и PostgreSQL в остальных случаях. Kafka требует явного выбора. Список `kafka_brokers` в YAML заменяется целиком. В CLI и окружении перечислите адреса `host:port` через запятую. Проверка `--check-config` читает указанные файлы доверенных сертификатов и пароля Kafka без подключения к кластеру.
 
 Правило действует для всех параметров из `bin/server --help`, включая `DATABASE_URL`, `RELAY_PROCESS`, провайдеры, оформление и хранилище. В CLI замените подчёркивания на дефисы и используйте нижний регистр. В YAML сохраните подчёркивания. `PORT` и `POSTGRES_PASSWORD` относятся к Compose, а `COMMUNITY_URL` и `COMMUNITY_TOKEN` — к клиенту `community`.
 
@@ -80,8 +86,8 @@ services:
 | `ENABLE_GIT` | Вебхуки, повтор, журнал, чтение Git-публикаций | GitHub или GitLab получает токен интеграции, проект, номера PR/MR, пути, SHA и запросы сравнения. Чтение сохранённого HTML не обращается к провайдеру |
 | `ENABLE_READER` | Мобильный API для Read-токена, сессии и при `PUBLIC_READ` для гостей | Клиент получает опубликованные статьи и ссылки на разрешённые записи. Загруженные на устройство копии остаются у читателя |
 | `ENABLE_MCP` | Четыре инструмента чтения и работы с черновиками через `POST /mcp` | Материалы в пределах прав токена передаются подключённому клиенту. Сервер самостоятельно не обращается к модели |
-| `ENABLE_TRANSLATION` | Генерация, проверка и показ EN | В NATS передаётся ID задачи, выбранной модели — текстовые фрагменты статьи и ключ API |
-| `ENABLE_SPEECH` | Генерация и воспроизведение озвучки | В NATS передаётся ID задачи, ElevenLabs получает текст, язык, голос, модель и ключ API |
+| `ENABLE_TRANSLATION` | Генерация, проверка и показ EN | При выборе NATS или Kafka брокер получает ID задачи. Выбранная модель получает текстовые фрагменты статьи и ключ API |
+| `ENABLE_SPEECH` | Генерация и воспроизведение озвучки | При выборе NATS или Kafka брокер получает ID задачи. ElevenLabs получает текст, язык, голос, модель и ключ API |
 | `BEHIND_CLOUDFLARE_TUNNEL` | Лимиты на основе доверенного CF-Connecting-IP | Сервер читает входящий заголовок и ведёт локальные счётчики. К Cloudflare не обращается |
 | `DEMO` | Вход без пароля и демонстрационные данные на localhost | Сам по себе внешних запросов не выполняет. Предназначен только для локального теста |
 
@@ -215,6 +221,8 @@ ops/backup.sh backups/pilot-01
 
 ### Восстановление в новый проект
 
+До запуска скрипта отделите [очередь копии](jobs.md#смена-драйвера-и-мониторинг) от рабочего инстанса. Для проверки без внешних вызовов отключите перевод и озвучку и задайте `QUEUE_DRIVER=postgres`. При восстановлении сбрасываются аренды и отправки ожидающих заданий. Число попыток, срок повтора и результаты остаются в БД.
+
 Используйте доверенный архив, исходную версию приложения и тот же IdP. Укажите новый проект без существующих томов и отдельный свободный порт. По возможности держите восстановленный экземпляр изолированным до проверки. Для демо смените также BASE_URL на `http://localhost:3012`. В корпоративном режиме оставьте рабочий HTTPS origin, переключите прокси только после проверки.
 
 ```sh
@@ -233,10 +241,13 @@ Chart использует одну реплику, внешний PostgreSQL и
 ```sh
 helm lint deploy/helm
 helm template relay deploy/helm --set image=registry.example.org/relay:0.1.0
+helm template relay deploy/helm --set configMap=relay-settings --set kafkaSecret=relay-kafka
 helm upgrade --install relay deploy/helm --set image=registry.example.org/relay:0.1.0 --set existingSecret=relay-config
 ```
 
 Флаги в `features` имеют три состояния. Значение `null` оставляет приоритет за существующим Secret, затем за YAML, затем за серверным значением по умолчанию. Значение `true` или `false` задаёт явную переменную окружения поверх Secret. Например, `--set features.ENABLE_OIDC=true --set features.ENABLE_MCP=true --set features.ENABLE_COMMENTS=false`. Для статической конфигурации задайте `configMap` с именем существующего ConfigMap, содержащего ключ `stackbyline.yaml`. Храните секреты в `existingSecret`. Список `args` позволяет добавить флаги сервера. Chart запрещает демовход и проверяет имена и типы флагов в `features`. После изменения содержимого ConfigMap или Secret перезапустите Deployment.
+
+Для [Kafka](jobs.md#kafka) положите настройки очереди в `stackbyline.yaml` или `existingSecret`. Укажите в `kafkaSecret` имя дополнительного Secret с файлами CA и пароля, если они нужны. Chart монтирует его только для чтения в `/etc/stackbyline-kafka`. Для ключей `ca.pem` и `password` задайте `KAFKA_TLS_CA_FILE=/etc/stackbyline-kafka/ca.pem` и `KAFKA_SASL_PASSWORD_FILE=/etc/stackbyline-kafka/password`.
 
 PVC сохраняется при удалении релиза. Для Helm используйте нативные резервные копии PostgreSQL и снапшоты тома. Скрипты выше предназначены для Compose.
 

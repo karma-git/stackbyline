@@ -74,6 +74,11 @@ spec:
             {{- end }}
             {{- end }}
           volumeMounts:
+            {{- if .Values.kafkaSecret }}
+            - name: kafka
+              mountPath: /etc/stackbyline-kafka
+              readOnly: true
+            {{- end }}
             {{- if .Values.configMap }}
             - name: config
               mountPath: /etc/stackbyline
@@ -103,6 +108,12 @@ spec:
             failureThreshold: 30
             periodSeconds: 5
       volumes:
+        {{- if .Values.kafkaSecret }}
+        - name: kafka
+          secret:
+            secretName: {{ .Values.kafkaSecret | quote }}
+            defaultMode: 0440
+        {{- end }}
         {{- if .Values.configMap }}
         - name: config
           configMap:
