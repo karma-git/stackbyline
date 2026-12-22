@@ -236,8 +236,21 @@ func (s *server) archive(w http.ResponseWriter, r *http.Request, u db.User) erro
 	if u.Role != "admin" {
 		return forbidden
 	}
-	return s.moderate(w, r, u, "archive_article", `UPDATE articles SET status='archived',updated_at=now()
- WHERE id=$1 AND status='published' AND ($2 OR git_source IS NULL)`, id(r), s.git != nil)
+	ctx := r.Context()
+	return ok(w, pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var local bool
+		err := tx.QueryRow(ctx, `UPDATE articles SET status='archived',updated_at=now()
+ WHERE id=$1 AND status='published' AND ($2 OR git_source IS NULL) RETURNING git_source IS NULL`, id(r), s.importsEnabled()).Scan(&local)
+		if err != nil {
+			return err
+		}
+		if local {
+			if err = withdrawMirrors(ctx, tx, id(r), u.ID, "Archive"); err != nil {
+				return err
+			}
+		}
+		return s.q.WithTx(tx).Audit(ctx, db.AuditParams{Actor: u.ID, Action: "archive_article", Target: id(r)})
+	}))
 }
 func (s *server) audit(w http.ResponseWriter, r *http.Request, u db.User) error {
 	if u.Role != "admin" {

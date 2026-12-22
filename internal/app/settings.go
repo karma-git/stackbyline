@@ -175,7 +175,7 @@ func ParseStartup(args []string, lookup func(string) (string, bool), output io.W
 	if err != nil {
 		return opt, err
 	}
-	if opt.BackfillGitHTML && cfg.git == nil {
+	if opt.BackfillGitHTML && !cfg.importsEnabled() {
 		return opt, errors.New("--backfill-git-html requires ENABLE_GIT and GIT_CONNECTIONS")
 	}
 	opt.Config, opt.DatabaseURL = cfg, values["DATABASE_URL"]

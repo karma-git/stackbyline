@@ -113,6 +113,11 @@ func resolveConfig(get func(string) string) (Config, error) {
 		}
 		c.Speech = provider
 	}
+	if get("ENABLE_GIT") == "true" {
+		if err := c.loadGit(get("GIT_CONNECTIONS")); err != nil {
+			return c, err
+		}
+	}
 	if !c.JobsEnabled() && c.Process == "worker" {
 		return c, errors.New("no providers configured for worker")
 	}
@@ -153,18 +158,15 @@ func resolveConfig(get func(string) string) (Config, error) {
 	if err := c.validateProviders(); err != nil {
 		return c, err
 	}
-	if get("ENABLE_GIT") == "true" {
-		if err = c.loadGit(get("GIT_CONNECTIONS")); err != nil {
-			return c, err
-		}
-	}
 	if err := c.Brand.prepareTheme(); err != nil {
 		return c, err
 	}
 	return c, nil
 }
 
-func (c Config) JobsEnabled() bool { return c.Translator != nil || c.Speech != nil }
+func (c Config) JobsEnabled() bool {
+	return c.Translator != nil || c.Speech != nil || c.mirrorsEnabled()
+}
 
 func (c *Config) loadQueue(get func(string) string) error {
 	c.QueueDriver = get("QUEUE_DRIVER")
@@ -200,7 +202,7 @@ func (c *Config) loadQueue(get func(string) string) error {
 func (c Config) features() map[string]bool {
 	return map[string]bool{
 		"gravatar": c.Gravatar, "social": c.Social, "comments": c.Comments,
-		"endorsements": c.Endorsements, "reader": c.Reader, "git": c.git != nil,
+		"endorsements": c.Endorsements, "reader": c.Reader, "git": c.importsEnabled(), "git_mirror": c.mirrorsEnabled(),
 		"demo": c.Demo, "public_read": c.Public, "cloudflare_tunnel": c.BehindTunnel,
 		"ranking": c.Ranking, "mcp": c.MCP, "speech": c.Speech != nil, "translation": c.Translator != nil,
 		"oidc": c.Issuer != "" && c.Issuer != telegramIssuer, "okta": c.OktaIssuer != "",

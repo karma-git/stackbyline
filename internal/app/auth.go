@@ -119,6 +119,8 @@ type loginOption struct {
 
 type loginProvider struct {
 	*server
+	issuer              string
+	provider            *oidc.Provider
 	oauth               oauth2.Config
 	verifier            *oidc.IDTokenVerifier
 	telegram            bool
@@ -150,7 +152,7 @@ func (s *server) setupOIDC(ctx context.Context, mux *http.ServeMux) error {
 			scopes = append(scopes, "groups")
 		}
 		provider := loginProvider{
-			server: s, group: cfg.group, adminSubject: cfg.admin,
+			server: s, group: cfg.group, adminSubject: cfg.admin, issuer: cfg.issuer, provider: p,
 			oauth:    oauth2.Config{Endpoint: p.Endpoint(), ClientID: cfg.id, ClientSecret: cfg.secret, Scopes: scopes},
 			verifier: p.Verifier(&oidc.Config{ClientID: cfg.id}),
 		}
@@ -194,7 +196,14 @@ func (s *loginProvider) register(mux *http.ServeMux, prefix, label string) {
 }
 
 // Bind each one-time attempt to the provider that initiated it.
-func (s *loginProvider) attemptHash(state string) string {
+func (s *loginProvider) attemptHash(r *http.Request, state string) string {
+	if strings.HasPrefix(state, gitProfilePrefix) {
+		session, err := r.Cookie("session")
+		if err != nil {
+			return ""
+		}
+		state += "|" + session.Value
+	}
 	return digest(s.oauth.RedirectURL + "|" + state)
 }
 
@@ -209,15 +218,26 @@ func (c Config) allowAuthorDestination(path string) bool {
 // login_attempts row. Never accept a change of intent on the callback.
 const signupPrefix = "signup."
 
-func (s *loginProvider) login(w http.ResponseWriter, r *http.Request, _ db.User) error {
+func (s *loginProvider) login(w http.ResponseWriter, r *http.Request, u db.User) error {
 	state, nonce, verifier := token(), token(), oauth2.GenerateVerifier()
-	if s.Public && r.URL.Query().Get("intent") == "signup" {
+	config := s.oauth
+	if r.URL.Query().Get("intent") == "git" {
+		if !canMirror(u) || !s.mirrorIssuer(s.issuer) {
+			return forbidden
+		}
+		state = gitProfilePrefix + state
+		config.Scopes = slices.Clone(config.Scopes)
+		if !slices.Contains(config.Scopes, "profile") {
+			config.Scopes = append(config.Scopes, "profile")
+		}
+		config.Scopes = append(config.Scopes, "email")
+	} else if s.Public && r.URL.Query().Get("intent") == "signup" {
 		state = signupPrefix + state
 	}
 	if _, err := s.pool.Exec(r.Context(), "DELETE FROM login_attempts WHERE expires_at<=now()"); err != nil {
 		return err
 	}
-	err := s.q.StartLogin(r.Context(), db.StartLoginParams{Hash: s.attemptHash(state), Verifier: verifier, Nonce: nonce})
+	err := s.q.StartLogin(r.Context(), db.StartLoginParams{Hash: s.attemptHash(r, state), Verifier: verifier, Nonce: nonce})
 	if err != nil {
 		return err
 	}
@@ -232,7 +252,7 @@ func (s *loginProvider) login(w http.ResponseWriter, r *http.Request, _ db.User)
 	if s.connector != "github" {
 		opts = append(opts, oidc.Nonce(nonce))
 	}
-	http.Redirect(w, r, s.oauth.AuthCodeURL(state, opts...), http.StatusFound)
+	http.Redirect(w, r, config.AuthCodeURL(state, opts...), http.StatusFound)
 	return nil
 }
 func createAccount(ctx context.Context, tx pgx.Tx, name, role string) (int64, error) {
@@ -244,7 +264,10 @@ func createAccount(ctx context.Context, tx pgx.Tx, name, role string) (int64, er
 	return uid, err
 }
 
-type identity struct{ Issuer, Subject, Name string }
+type identity struct {
+	Issuer, Subject, Name string
+	idToken               *oidc.IDToken
+}
 
 func (s *loginProvider) identify(ctx context.Context, tok *oauth2.Token, nonce string) (identity, error) {
 	if s.connector == "github" {
@@ -268,17 +291,17 @@ func (s *loginProvider) identify(ctx context.Context, tok *oauth2.Token, nonce s
 	if s.connector == "google" {
 		issuer = googleIssuer
 	}
-	return identity{Issuer: issuer, Subject: t.Subject, Name: claims.Name}, nil
+	return identity{Issuer: issuer, Subject: t.Subject, Name: claims.Name, idToken: t}, nil
 }
 
-func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.User) error {
+func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, u db.User) error {
 	ctx := r.Context()
 	state, err := r.Cookie("state")
 	if err != nil || state.Value == "" || state.Value != r.URL.Query().Get("state") {
 		return forbidden
 	}
 	s.cookie(w, "state", "", -1)
-	a, err := s.q.FinishLogin(ctx, s.attemptHash(state.Value))
+	a, err := s.q.FinishLogin(ctx, s.attemptHash(r, state.Value))
 	if err != nil {
 		return forbidden
 	}
@@ -289,6 +312,9 @@ func (s *loginProvider) callback(w http.ResponseWriter, r *http.Request, _ db.Us
 	t, err := s.identify(ctx, tok, a.Nonce)
 	if err != nil {
 		return forbidden
+	}
+	if strings.HasPrefix(state.Value, gitProfilePrefix) {
+		return s.collectGitProfile(w, r, u, t, tok)
 	}
 	var uid int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {

@@ -86,6 +86,7 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 		return out, err
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var previous string
 		args := []any{uid, in.Title, in.Description, in.Tags, in.Body, html, in.Status, in.Related}
 		if slug == "" {
 			if in.Version != 0 {
@@ -130,7 +131,8 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 			out.Slug = slug
 			err = tx.QueryRow(ctx, `UPDATE articles SET title=$2,description=$3,tags=$4,body_md=$5,body_html=$6,status=$7,related=$8,
     published_at=CASE WHEN $7='published' THEN COALESCE(published_at,now()) END,updated_at=now(),version=coalesce(pending_version,version)+1,pending_version=NULL
-    WHERE git_source IS NULL AND author_id=$1 AND slug=$9 AND coalesce(pending_version,version)=$10 AND status<>'archived' AND (NOT $11::boolean OR status='draft') RETURNING id,version`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version)
+    WHERE git_source IS NULL AND author_id=$1 AND slug=$9 AND coalesce(pending_version,version)=$10 AND status<>'archived' AND (NOT $11::boolean OR status='draft')
+    RETURNING id,version,old.status`, append(args, slug, in.Version, draftOnly)...).Scan(&out.ID, &out.Version, &previous)
 			if err == pgx.ErrNoRows {
 				return conflict
 			}
@@ -153,7 +155,18 @@ func (s *server) storeArticle(ctx context.Context, uid int64, slug string, in su
 		}
 		in.Version = out.Version
 		_, err = tx.Exec(ctx, "INSERT INTO article_revisions(article_id,version,editor_id,document) VALUES($1,$2,$3,$4)", out.ID, out.Version, uid, in)
-		if err == nil && s.Translator != nil && in.Status == "published" && translation.IsRussian(in.Document) {
+		if err != nil {
+			return err
+		}
+		if previous == "published" && in.Status == "draft" {
+			return withdrawMirrors(ctx, tx, out.ID, uid, "Unpublish")
+		}
+		if in.Status == "published" {
+			if err = s.publishMirrors(ctx, tx, out.ID, out.Version, uid); err != nil {
+				return err
+			}
+		}
+		if s.Translator != nil && in.Status == "published" && translation.IsRussian(in.Document) {
 			out.TranslationURL = s.Origin + "/translations/" + out.Slug
 			return enqueue(ctx, tx, translationJob(out.ID, out.Version))
 		}
@@ -275,7 +288,7 @@ const englishJoin = ` LEFT JOIN translations e ON a.status='published' AND e.art
 // Only server-owned SQL fragments are composed here. Filtering before joins,
 // counts and pagination also hides disabled Git originals from search and RSS.
 func (c Config) articleSource() string {
-	if c.git == nil {
+	if !c.importsEnabled() {
 		return "(SELECT * FROM articles WHERE git_source IS NULL)"
 	}
 	return "articles"
@@ -310,7 +323,7 @@ func (c Config) articleColumns(detail bool) string {
  WHERE c.article_id=a.id AND NOT hidden),'[]') discussion`
 		}
 	}
-	if detail && c.git != nil {
+	if detail && c.importsEnabled() {
 		cols += ",a.git_source IS NOT NULL git"
 	}
 	if detail && c.Translator != nil {

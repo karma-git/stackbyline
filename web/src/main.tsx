@@ -63,7 +63,7 @@ import {
 } from "./ui";
 import { ArticlePage, Profile, Audit } from "./pages";
 import { Tokens } from "./tokens";
-import { GitImports } from "./git-imports";
+import { GitActivity } from "./git-imports";
 import { Review, Translations } from "./translations";
 import { ThemePicker } from "./theme";
 import "./styles.css";
@@ -178,6 +178,7 @@ function SignIn({ session }: { session: Session }) {
 }
 function Account() {
   const { user, privacy, git_imports, features } = useSession();
+  const mirrors = features.git_mirror && user.role !== "member";
   const { demo: isDemo } = features;
   const navigate = useNavigate();
   return (
@@ -195,10 +196,14 @@ function Account() {
             <UserRound />
             My profile
           </Menu.Item>
-          {features.git && git_imports && (
+          {((features.git && git_imports) || mirrors) && (
             <Menu.Item onSelect={() => navigate("/git-imports")}>
               <GitMerge />
-              Git imports
+              {mirrors
+                ? git_imports
+                  ? "Git activity"
+                  : "Git mirrors"
+                : "Git imports"}
             </Menu.Item>
           )}
           {!showcase && (
@@ -635,8 +640,9 @@ function Workspace() {
                 <Route path="/translations" element={<Translations />} />
               )}
               <Route path="/tokens" element={<Tokens />} />
-              {features.git && git_imports && (
-                <Route path="/git-imports" element={<GitImports />} />
+              {((features.git && git_imports) ||
+                (features.git_mirror && user.role !== "member")) && (
+                <Route path="/git-imports" element={<GitActivity />} />
               )}
               <Route path="/audit" element={<Audit />} />
               <Route

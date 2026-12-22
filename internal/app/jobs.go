@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net/http"
 	"time"
 
@@ -39,7 +40,7 @@ func enqueue(ctx context.Context, tx pgx.Tx, j job) error {
 	}
 	_, err = tx.Exec(ctx, `WITH pending AS (
  INSERT INTO editorial_jobs(article_id,version,kind,lang,profile) VALUES ($1,$2,$3,$4,$5)
- ON CONFLICT(article_id,version,kind,lang,profile) DO UPDATE SET
+ ON CONFLICT(article_id,version,kind,lang,profile) WHERE kind<>'mirror' DO UPDATE SET
  state='queued',attempts=0,error='',queued_at=now(),next_attempt_at=now(),lease_until=NULL
  WHERE editorial_jobs.state='failed' RETURNING id)
  INSERT INTO job_outbox(job_id) SELECT id FROM pending`+reopenSend,
@@ -51,7 +52,8 @@ func enqueue(ctx context.Context, tx pgx.Tx, j job) error {
 const runnableJobs = ` FROM editorial_jobs j JOIN articles a ON a.id=j.article_id
  WHERE j.state='queued' AND (a.git_source IS NULL OR a.git_source->>'source'=ANY(@sources::text[]))
  AND ((j.kind='translation' AND @translation)
-   OR (j.kind='speech' AND @speech AND (j.lang='ru' OR @translation))) `
+   OR (j.kind='speech' AND @speech AND (j.lang='ru' OR @translation))
+   OR (j.kind='mirror' AND ` + runnableMirror + `)) `
 
 const available = ` (j.lease_until IS NULL OR j.lease_until<=now()) `
 const dueJobs = runnableJobs + ` AND j.next_attempt_at<=now() AND ` + available
@@ -63,7 +65,7 @@ func (c Config) jobOptions() pgx.NamedArgs {
 			sources = append(sources, connection.Source())
 		}
 	}
-	return pgx.NamedArgs{"sources": sources, "translation": c.Translator != nil, "speech": c.Speech != nil}
+	return pgx.NamedArgs{"sources": sources, "translation": c.Translator != nil, "speech": c.Speech != nil, "mirrors": c.mirrorIssuers()}
 }
 
 const rearm = `INSERT INTO job_outbox(job_id) SELECT j.id FROM editorial_jobs j
@@ -133,17 +135,24 @@ func (s *server) finishJob(ctx context.Context, c claim, result jobResult) error
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	state, failure := "ready", result.failure
+	delay := 3 * time.Second
 	if failure != "" {
 		state = "failed"
-		if result.retry && c.attempts+1 < 3 {
+		if c.Kind == "mirror" && result.retry && c.attempts+1 < 6 {
+			// Keep the safe reason visible while waiting. Independent jitter
+			// prevents a whole installation retrying at the same instant.
+			state = "queued"
+			delay <<= c.attempts
+			delay += rand.N(delay / 2)
+		} else if c.Kind != "mirror" && result.retry && c.attempts+1 < 3 {
 			state, failure = "queued", ""
 		}
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var elapsed float64
 		err := tx.QueryRow(ctx, `UPDATE editorial_jobs SET state=$3,attempts=attempts+1,error=$4,lease_until=NULL,
- next_attempt_at=CASE WHEN $3='queued' THEN clock_timestamp()+interval '3 seconds' ELSE next_attempt_at END`+ownedLease+`
- RETURNING extract(epoch FROM clock_timestamp()-queued_at)`, c.id, c.lease, state, failure).Scan(&elapsed)
+ next_attempt_at=CASE WHEN $3='queued' THEN clock_timestamp()+$5::interval ELSE next_attempt_at END`+ownedLease+`
+ RETURNING extract(epoch FROM clock_timestamp()-queued_at)`, c.id, c.lease, state, failure, delay).Scan(&elapsed)
 		if err == pgx.ErrNoRows {
 			return errLeaseLost
 		}

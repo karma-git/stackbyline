@@ -19,8 +19,19 @@ enable_mcp: true
 # enable_endorsements: true
 # enable_reader: true
 # enable_gravatar: true
-# enable_git: true  # also provide GIT_CONNECTIONS
-# Optional job delivery for translation and speech. See docs/jobs.md.
+# enable_git: true
+# Supply GIT_CONNECTIONS separately or put this list in a private file.
+# git_connections:
+#   - id: portal
+#     mode: mirror
+#     provider: gitlab
+#     base_url: https://gitlab.example.org
+#     project: 42
+#     branch: main
+#     directory: portal
+#     identity_issuer: https://id.example.org/realms/engineering
+#     token: "<mirror-project-token>"
+# Optional job delivery for mirrors, translation and speech. See docs/jobs.md.
 # queue_driver: postgres  # use even if Compose provides NATS_URL
 # queue_driver: kafka
 # kafka_brokers: ["kafka-1.internal:9093", "kafka-2.internal:9093"]

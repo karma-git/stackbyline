@@ -50,7 +50,7 @@ for attempt in {1..60}; do
   if [[ "$attempt" == 60 ]]; then docker logs "$broker" 2>&1 | tail -40; exit 1; fi
   sleep 1
 done
-for topic in wire jobs redelivery; do
+for topic in wire jobs redelivery mirror; do
   docker exec "$broker" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 \
     --create --topic "$topic" --partitions 1 --replication-factor 1
 done

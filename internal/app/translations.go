@@ -83,10 +83,12 @@ func (s *server) changeTranslation(approve bool) endpoint {
 			var version int
 			var d revision
 			var html string
+			var newOriginal bool
 			err := tx.QueryRow(ctx, `SELECT a.id,r.version,r.document,
+ a.status<>'published' OR a.version<>r.version,
  CASE WHEN a.git_source IS NOT NULL THEN a.body_html ELSE '' END FROM `+s.articleSource()+` a
  JOIN article_revisions r ON r.article_id=a.id AND r.version=coalesce(a.pending_version,a.version)
- WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived' FOR UPDATE OF a`, u.ID, r.PathValue("slug")).Scan(&id, &version, &d, &html)
+ WHERE a.author_id=$1 AND a.slug=$2 AND a.status<>'archived' FOR UPDATE OF a`, u.ID, r.PathValue("slug")).Scan(&id, &version, &d, &newOriginal, &html)
 			if err != nil {
 				return err
 			}
@@ -134,6 +136,11 @@ func (s *server) changeTranslation(approve bool) endpoint {
 			}
 			if err != nil {
 				return err
+			}
+			if d.Git == nil && newOriginal {
+				if err = s.publishMirrors(ctx, tx, id, version, u.ID); err != nil {
+					return err
+				}
 			}
 			return linkAssets(ctx, tx, id, u.ID, html+enHTML, true)
 		})
