@@ -15,12 +15,17 @@ test -n "$app"
 docker run --rm -i --network none --volumes-from "$app" --entrypoint tar postgres:18 -C /data -xf - < "$dir/media.tar"
 docker compose exec -T postgres pg_restore --exit-on-error --no-owner --single-transaction -U community -d community < "$dir/database.dump"
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U community -d community -c 'TRUNCATE sessions, login_attempts, api_tokens'
-# The backup contains no JetStream volume. Restore only pending jobs, even
-# when the source broker acknowledged a message before the snapshot.
+# Broker receipts and active leases belong to the source installation.
+# Restore only queued work, including backups from before migration 016.
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U community -d community <<'SQL'
 DO $$
 BEGIN
- IF to_regclass('job_outbox') IS NOT NULL THEN
+ IF EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('job_outbox')
+            AND attname='send_epoch' AND NOT attisdropped) THEN
+  UPDATE editorial_jobs SET lease_until=NULL, lease_id=lease_id+1 WHERE state='queued';
+  UPDATE job_outbox SET sent_at=NULL, publishing_until=NULL, send_epoch=send_epoch+1
+    WHERE job_id IN (SELECT id FROM editorial_jobs WHERE state='queued');
+ ELSIF to_regclass('job_outbox') IS NOT NULL THEN
   UPDATE job_outbox SET sent_at=NULL WHERE job_id IN
     (SELECT id FROM editorial_jobs WHERE state='queued');
  END IF;

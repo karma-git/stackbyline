@@ -240,7 +240,7 @@ func New(ctx context.Context, c Config, pool *pgxpool.Pool) (http.Handler, error
 		mux.HandleFunc("POST /api/articles/{slug}/translation", s.handle(s.changeTranslation(false), true))
 		mux.HandleFunc("POST /api/articles/{slug}/translation/approve", s.handle(s.changeTranslation(true), true))
 	}
-	if c.Speech != nil || c.Translator != nil {
+	if c.JobsEnabled() {
 		mux.HandleFunc("GET /api/jobs/metrics", s.handle(s.jobMetrics, true))
 	}
 	files := web.Files()

@@ -179,9 +179,24 @@ func TestTranslationLifecycle(t *testing.T) {
 	owner.call(t, "POST", approve, v, 409)
 	tr.failure = context.DeadlineExceeded
 	id = nextJob(t, s)
-	for range 2 {
-		if !errors.Is(s.processJob(ctx, id), errDeferred) {
-			t.Fatal("missing transient retry")
+	for attempt := 1; attempt <= 2; attempt++ {
+		if err := s.processJob(ctx, id); err != nil {
+			t.Fatal("committed retry should be acknowledged", err)
+		}
+		var deferred bool
+		if err := pool.QueryRow(ctx, `SELECT j.state='queued' AND j.attempts=$2 AND j.next_attempt_at>now()
+ AND j.lease_until IS NULL AND o.sent_at IS NULL FROM editorial_jobs j JOIN job_outbox o ON j.id=o.job_id
+ WHERE j.id=$1`, id, attempt).Scan(&deferred); err != nil || !deferred {
+			t.Fatal("missing transient retry", err)
+		}
+		if sent, err := s.dispatch(ctx, &fakeBroker{}); sent || err != nil {
+			t.Fatal("dispatched before retry deadline", err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE editorial_jobs SET next_attempt_at=now() WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+		if nextJob(t, s) != id {
+			t.Fatal("scheduled retry changed job ID")
 		}
 	}
 	runTwice(t, s, id)

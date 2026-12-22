@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -114,53 +115,59 @@ func (s *server) queueSpeech(w http.ResponseWriter, r *http.Request, u db.User) 
 	return ok(w, err)
 }
 
-func (s *server) synthesize(ctx context.Context, tx pgx.Tx, id int64, j job) (string, bool, error) {
+func (s *server) synthesize(ctx context.Context, id int64, j job) (jobResult, error) {
 	if j.Profile != s.voiceProfile(j.Lang) || s.Voices[j.Lang] == "" {
-		return "Voice profile changed.", false, nil
+		return jobResult{failure: "Voice profile changed."}, nil
 	}
 	var d document.Document
 	var ref *gitRef
-	err := tx.QueryRow(ctx, `SELECT a.git_source,CASE WHEN $3='ru' THEN a.title ELSE e.title END,
+	err := s.pool.QueryRow(ctx, `SELECT a.git_source,CASE WHEN $3='ru' THEN a.title ELSE e.title END,
  CASE WHEN $3='ru' THEN a.body_md ELSE e.body_md END
  FROM articles a `+englishJoin+` WHERE a.id=$1 AND a.version=$2 AND a.status='published'
  AND ($3='ru' OR ($3='en' AND e.version=a.version))`, j.Article, j.Version, j.Lang).Scan(&ref, &d.Title, &d.Body)
 	if err == pgx.ErrNoRows {
-		return "This revision is no longer published.", false, nil
+		return jobResult{failure: "This revision is no longer published."}, nil
 	}
 	if err != nil {
-		return "", false, err
+		return jobResult{}, err
 	}
 	if ref != nil && j.Lang == "ru" {
 		d.Body, err = s.gitBody(ctx, ref)
 		if err != nil {
-			return "Git source unavailable.", true, nil
+			return jobResult{failure: "Git source unavailable.", retry: true}, nil
 		}
 	}
 	text := speech.Text(d)
 	if text == "" || utf8.RuneCountInString(text) > speech.MaxCharacters {
-		return "Audio requires 1 to 10,000 spoken characters.", false, nil
+		return jobResult{failure: "Audio requires 1 to 10,000 spoken characters."}, nil
 	}
 	req, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	audio, err := s.Speech.Synthesize(req, text, j.Lang, s.Voices[j.Lang])
 	if err != nil {
-		return "Speech provider failed. Check the configuration or retry.", speech.Retryable(err) || errors.Is(err, context.DeadlineExceeded), nil
+		return jobResult{failure: "Speech provider failed. Check the configuration or retry.",
+			retry: speech.Retryable(err) || errors.Is(err, context.DeadlineExceeded)}, nil
 	}
 	if len(audio) == 0 || len(audio) > speech.MaxAudioBytes {
-		return "Invalid audio response.", false, nil
+		return jobResult{failure: "Invalid audio response."}, nil
 	}
-	// Same key after a crash between the atomic rename and database commit.
-	asset := digest(fmt.Sprintf("%d/%d/%d/%s/%s/%s", id, j.Article, j.Version, j.Lang, j.Profile, digest(text)))
+	if err := ctx.Err(); err != nil {
+		return jobResult{}, err
+	}
+	// A late worker must never overwrite different audio from a newer lease.
+	asset := digest(fmt.Sprintf("%d/%x", id, sha256.Sum256(audio)))
 	if s.store != nil {
 		err = s.store.put(ctx, "audio/"+asset+".mp3", "audio/mpeg", audio)
 	} else {
 		err = writeTrack(s.Media, asset, audio)
 	}
 	if err != nil {
-		return "Audio storage unavailable.", true, nil
+		return jobResult{failure: "Audio storage unavailable.", retry: true}, nil
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO speech_tracks(job_id,asset,in_r2) VALUES($1,$2,$3) ON CONFLICT(job_id) DO NOTHING`, id, asset, s.store != nil)
-	return "", false, err
+	return jobResult{save: func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO speech_tracks(job_id,asset,in_r2) VALUES($1,$2,$3) ON CONFLICT(job_id) DO NOTHING`, id, asset, s.store != nil)
+		return err
+	}}, nil
 }
 
 func writeTrack(dir, asset string, mp3 []byte) error {

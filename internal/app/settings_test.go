@@ -223,7 +223,7 @@ r2_private_bucket: test-private
 			t.Errorf("%s missing from help", key)
 		}
 	}
-	if _, err := ParseStartup(nil, env.lookup, io.Discard); err == nil || !strings.Contains(err.Error(), "NATS_URL") {
+	if _, err := ParseStartup([]string{"--queue-driver=nats"}, env.lookup, io.Discard); err == nil || !strings.Contains(err.Error(), "NATS_URL") {
 		t.Fatal("missing broker check", err)
 	}
 	opt, err := ParseStartup([]string{"--nats-url=nats://nats:4222", "-backfill-git-html"}, env.lookup, io.Discard)
@@ -238,5 +238,100 @@ r2_private_bucket: test-private
 	opt, err = ParseStartup([]string{"--enable-git=false", "--enable-speech=false", "--enable-translation=false"}, env.lookup, io.Discard)
 	if err != nil || opt.Config.NATS != "" || opt.Config.git != nil || opt.Config.Speech != nil || opt.Config.Translator != nil {
 		t.Fatal("disabled providers still active", err)
+	}
+}
+
+func TestQueueSettings(t *testing.T) {
+	env := environment{
+		"BASE_URL": "https://team.example", "ENABLE_TRANSLATION": "true",
+		"TRANSLATION_URL":   "https://provider.invalid/chat/completions",
+		"TRANSLATION_MODEL": "test", "TRANSLATION_API_KEY": "do-not-print",
+	}
+	parse := func(args ...string) Config {
+		t.Helper()
+		opt, err := ParseStartup(append(args, "--check-config"), env.lookup, io.Discard)
+		if err != nil || !opt.CheckConfig {
+			t.Fatal("queue configuration", err)
+		}
+		return opt.Config
+	}
+	if c := parse(); c.QueueDriver != "postgres" || !c.JobsEnabled() {
+		t.Fatal("expected PostgreSQL without a broker")
+	}
+	env["NATS_URL"] = "tls://user:do-not-print@broker:4222"
+	if c := parse(); c.QueueDriver != "nats" || c.NATS != env["NATS_URL"] {
+		t.Fatal("legacy NATS_URL was ignored")
+	}
+	env["STACKBYLINE_CONFIG"] = settingsFile(t, `queue_driver: kafka
+kafka_brokers: ["one:9093", "two:9093"]
+kafka_topic: engineering.jobs
+kafka_consumer_group: engineering.workers
+`)
+	if c := parse(); c.QueueDriver != "kafka" || c.NATS != "" ||
+		!reflect.DeepEqual(c.Kafka.Brokers, []string{"one:9093", "two:9093"}) ||
+		c.Kafka.Topic != "engineering.jobs" || c.Kafka.ConsumerGroup != "engineering.workers" {
+		t.Fatal("Kafka YAML settings or explicit driver lost")
+	}
+	env["KAFKA_BROKERS"] = "env:9093"
+	env["KAFKA_TOPIC"] = "env.jobs"
+	if c := parse(); !reflect.DeepEqual(c.Kafka.Brokers, []string{"env:9093"}) || c.Kafka.Topic != "env.jobs" {
+		t.Fatal("environment did not replace Kafka settings")
+	}
+	env["QUEUE_DRIVER"] = "nats"
+	if c := parse(); c.QueueDriver != "nats" || c.Kafka.Brokers != nil {
+		t.Fatal("driver from environment was ignored")
+	}
+	password := settingsFile(t, "do-not-print\n")
+	c := parse("--queue-driver=kafka", "--kafka-brokers=k:9093,[::1]:9094", "--kafka-topic=cli.jobs",
+		"--kafka-consumer-group=cli.group", "--kafka-sasl-mechanism=SCRAM-SHA-512", "--kafka-sasl-username=user",
+		"--kafka-sasl-password-file="+password, "--relay-process=worker")
+	if c.QueueDriver != "kafka" || c.NATS != "" || c.Kafka.Topic != "cli.jobs" || c.Kafka.ConsumerGroup != "cli.group" ||
+		!reflect.DeepEqual(c.Kafka.Brokers, []string{"k:9093", "[::1]:9094"}) || c.Kafka.SASLPasswordFile != password {
+		t.Fatal("CLI did not replace environment settings")
+	}
+	if c := parse("--queue-driver=postgres", "--kafka-tls-ca-file=/missing"); c.NATS != "" || c.Kafka.Brokers != nil {
+		t.Fatal("loaded an unselected driver")
+	}
+}
+
+func TestQueueConfigErrors(t *testing.T) {
+	env := environment{"BASE_URL": "https://team.example"}
+	requireError := func(args ...string) {
+		t.Helper()
+		_, err := ParseStartup(args, env.lookup, io.Discard)
+		if err == nil || strings.Contains(err.Error(), "do-not-print") {
+			t.Errorf("missing or unsafe configuration error for %q", args)
+		}
+	}
+	requireError("--relay-process=worker")
+	requireError("--queue-driver=nats")
+	requireError("--nats-url=nats://do-not-print@host:invalid")
+	requireError("--nats-url=nats://do-not-print@host:65536")
+	requireError("--queue-driver=")
+	requireError("--queue-driver=do-not-print")
+	for _, file := range []string{"queue_driver: ''", "kafka_brokers: k:9093", "kafka_brokers: [true]",
+		"kafka_brokers: [null]", "kafka_brokers: ['a:1,b:2']", "kafka_brokers: [k:9093]"} {
+		requireError("--config", settingsFile(t, file))
+	}
+	env["NATS_URL"] = "nats://do-not-print@broker:4222"
+	env["KAFKA_BROKERS"] = "k:9093"
+	requireError()
+	env["QUEUE_DRIVER"] = ""
+	requireError()
+	env["QUEUE_DRIVER"] = "kafka"
+	requireError()
+	env["KAFKA_TOPIC"] = "topic"
+	requireError()
+	env["KAFKA_CONSUMER_GROUP"] = "group"
+	for _, arg := range []string{"--kafka-brokers=", "--kafka-brokers=do-not-print@host:9093", "--kafka-brokers=k:1,",
+		"--kafka-topic=..", "--kafka-topic=do-not-print/topic", "--kafka-consumer-group=group name",
+		"--kafka-tls-ca-file=" + settingsFile(t, "do-not-print"), "--kafka-sasl-mechanism=PLAIN",
+		"--kafka-sasl-username=do-not-print", "--kafka-sasl-password-file=/do-not-print"} {
+		requireError(arg)
+	}
+	env["KAFKA_SASL_USERNAME"] = "user"
+	env["KAFKA_SASL_MECHANISM"] = "SCRAM-SHA-512"
+	for _, path := range []string{"/missing-do-not-print", settingsFile(t, "\n"), settingsFile(t, "do-not-print\nsecond")} {
+		requireError("--kafka-sasl-password-file=" + path)
 	}
 }
