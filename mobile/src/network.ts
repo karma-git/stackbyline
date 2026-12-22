@@ -1,4 +1,14 @@
-import { invalid, localURL, parseArticle, parsePage, t, type Article, type Source } from "./model.ts";
+import {
+  isLanguage,
+  type Language,
+  invalid,
+  localURL,
+  parseArticle,
+  parsePage,
+  t,
+  type Article,
+  type Source,
+} from "./model.ts";
 
 export type Request = (url: string, options: RequestInit) => Promise<Response>;
 export class ReaderClient {
@@ -42,10 +52,7 @@ export class ReaderClient {
         throw new Error(t("Check the Read token and server URL.", "Проверьте токен Read и адрес сервера."));
       if (!response.ok || response.redirected || (response.url && response.url !== url))
         throw new Error(
-          t(
-            "Could not load this resource. Check the URL.",
-            "Не удалось загрузить данные. Проверьте адрес.",
-          ),
+          t("Could not load this resource. Check the URL.", "Не удалось загрузить данные. Проверьте адрес."),
         );
       const max = kind === "audio" ? 32 << 20 : kind === "text" ? 1 << 20 : 8 << 20;
       const tooLarge = () => new Error(t("The file is too large.", "Файл слишком большой."));
@@ -94,18 +101,20 @@ export class ReaderClient {
       throw invalid();
     }
   }
-  async page(offset = 0) {
-    const path = this.source.url + (offset ? "?offset=" + offset : "");
-    return parsePage(await this.json(path), this.source, offset);
+  async page(offset = 0, preferred?: Language | "") {
+    const path = new URL(this.source.url);
+    if (offset) path.searchParams.set("offset", String(offset));
+    if (this.source.kind === "server" && isLanguage(preferred)) path.searchParams.set("lang", preferred);
+    return parsePage(await this.json(path.href), this.source, offset);
   }
-  async article(item: Article) {
-    if (item.body || item.html) return item;
+  async article(item: Article, preferred?: Language) {
+    if (item.body || (item.html && (!preferred || preferred === item.language))) return item;
     if (this.source.kind === "server") {
-      const detail = parseArticle(
-        await this.json(this.source.url + "/" + encodeURIComponent(item.id)),
-        this.source,
-        true,
-      );
+      const lang =
+        preferred ?? (item.translationLanguage === item.language ? item.translationLanguage : undefined);
+      const path =
+        this.source.url + "/" + encodeURIComponent(item.id) + (isLanguage(lang) ? "?lang=" + lang : "");
+      const detail = parseArticle(await this.json(path), this.source, true);
       if (detail.id !== item.id) throw invalid();
       return detail;
     }

@@ -11,7 +11,14 @@ export const demo: Source = {
 };
 
 export type Audio = { url: string; language?: string; duration?: number };
+export type Language = "ru" | "en";
+export function isLanguage(value: unknown): value is Language {
+  return value === "ru" || value === "en";
+}
 export type Article = {
+  sourceLanguage?: Language;
+  translationLanguage?: Language;
+  stale?: boolean;
   id: string;
   revision: string;
   title: string;
@@ -81,8 +88,7 @@ export function localURL(path: unknown, source: Source): string {
   } catch {
     throw invalid();
   }
-  if (url.origin !== new URL(source.url).origin || url.username || url.password || url.hash)
-    throw invalid();
+  if (url.origin !== new URL(source.url).origin || url.username || url.password || url.hash) throw invalid();
   return url.href;
 }
 
@@ -97,12 +103,23 @@ export function parseArticle(raw: unknown, source: Source, detail = false): Arti
     description: text(x.description, 2000, true),
     author: text(x.author, 180),
     tags: Array.isArray(x.tags) ? x.tags.slice(0, 12).map((v) => text(v, 100)) : [],
-    minutes:
-      typeof x.minutes === "number" && x.minutes >= 1 && x.minutes <= 9999 ? Math.round(x.minutes) : 1,
+    minutes: typeof x.minutes === "number" && x.minutes >= 1 && x.minutes <= 9999 ? Math.round(x.minutes) : 1,
     language: text(x.language, 16, true),
   };
   if (source.kind === "server") {
     item.link = new URL("/article/" + encodeURIComponent(id), source.url).href;
+    if (isLanguage(x.source_language)) item.sourceLanguage = x.source_language;
+    if (
+      isLanguage(x.translation_language) &&
+      item.sourceLanguage &&
+      x.translation_language !== item.sourceLanguage
+    ) {
+      item.translationLanguage = x.translation_language;
+      if (item.language === item.translationLanguage) {
+        item.link += "?lang=" + item.language;
+        item.stale = x.stale === true;
+      }
+    }
     if (detail) item.html = text(x.html, 6 << 20);
   } else {
     if (x.body !== undefined) item.body = text(x.body, 256 << 10);
@@ -123,7 +140,10 @@ export function parseArticle(raw: unknown, source: Source, detail = false): Arti
       throw invalid();
     const duration =
       typeof a.duration === "number" && a.duration > 0 && a.duration < 86400 ? a.duration : undefined;
-    item.audio = { url, language: text(a.language, 16, true), duration };
+    const language = text(a.language, 16, true);
+    if (source.kind === "server" && item.sourceLanguage && (item.stale || language !== item.language))
+      throw invalid();
+    item.audio = { url, language, duration };
   }
   return item;
 }

@@ -14,7 +14,17 @@ import { t, type Article } from "../src/model";
 import { useReader } from "../src/reader";
 import { usePlayback } from "../src/playback";
 import { BookmarkButton, DownloadButton, MiniPlayer, openArticle, PlayButton } from "../src/controls";
-import { Action, Byline, Illustration, Logo, navy, Notice, styles, useColors } from "../src/ui";
+import {
+  Action,
+  Byline,
+  Illustration,
+  LanguagePicker,
+  Logo,
+  navy,
+  Notice,
+  styles,
+  useColors,
+} from "../src/ui";
 
 const tabs = [
   { id: "feed", name: t("Feed", "Лента"), icon: Newspaper },
@@ -68,6 +78,11 @@ function Entry({ item, hero, offline }: { item: Article; hero: boolean; offline:
         >
           {item.title}
         </Text>
+        {item.stale && (
+          <Text style={[styles.small, { color: muted }]}>
+            {t("Translation of a previous revision", "Перевод предыдущей версии")}
+          </Text>
+        )}
         {!!item.description && (
           <Text
             numberOfLines={hero ? 3 : 2}
@@ -97,7 +112,7 @@ function Entry({ item, hero, offline }: { item: Article; hero: boolean; offline:
 
 export default function Home() {
   const c = useColors();
-  const { source, index, feed, loading, problem, refresh } = useReader();
+  const { source, index, feed, loading, problem, refresh, language } = useReader();
   const player = usePlayback();
   const [tab, setTab] = useState<Tab>("feed");
   const [audioOnly, audio] = useState(false);
@@ -116,8 +131,7 @@ export default function Home() {
           .toLowerCase()
           .includes(q.trim().toLowerCase())),
   );
-  const sourceName =
-    source.kind === "demo" ? t("Demo", "Демо") : feed?.title || new URL(source.url).hostname;
+  const sourceName = source.kind === "demo" ? t("Demo", "Демо") : feed?.title || new URL(source.url).hostname;
   const reset = () => list.current?.scrollToOffset({ offset: 0, animated: false });
   const clear = () => {
     audio(false);
@@ -243,11 +257,20 @@ export default function Home() {
         onRefresh={tab === "feed" && source.kind !== "demo" ? () => void refresh() : undefined}
         ListHeaderComponent={
           <View style={{ gap: 8 }}>
+            {tab === "feed" &&
+              source.kind === "server" &&
+              (!!language || feed?.items.some((a) => a.translationLanguage)) && (
+                <LanguagePicker
+                  value={language}
+                  disabled={loading}
+                  choose={(lang) => {
+                    reset();
+                    void refresh(false, lang);
+                  }}
+                />
+              )}
             {tab === "feed" && !!problem && (
-              <Notice
-                message={problem}
-                onRetry={source.kind === "demo" ? undefined : () => void refresh()}
-              />
+              <Notice message={problem} onRetry={source.kind === "demo" ? undefined : () => void refresh()} />
             )}
             {!!player.error && <Notice message={player.error} onRetry={player.retry} />}
           </View>
