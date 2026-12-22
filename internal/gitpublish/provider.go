@@ -1,4 +1,4 @@
-// Package gitpublish reads merged changes. Providers never write to repositories.
+// Package gitpublish keeps read-only merge providers separate from GitLab mirrors.
 package gitpublish
 
 import (
@@ -44,15 +44,16 @@ func (a Author) MarshalJSON() ([]byte, error) {
 
 type Config struct {
 	ID             string    `json:"id"`
+	Mode           string    `json:"mode,omitempty"`
 	Provider       string    `json:"provider"`
 	Project        int64     `json:"project"`
-	Repository     string    `json:"repository"` // GitHub owner/name
+	Repository     string    `json:"repository,omitempty"` // GitHub owner/name
 	Branch         string    `json:"branch"`
 	Directory      string    `json:"directory"`
-	Author         Author    `json:"author"`
+	Author         Author    `json:"author,omitempty"`
 	BaseURL        GitLabURL `json:"base_url,omitempty"`
 	IdentityIssuer string    `json:"identity_issuer,omitempty"`
-	Secret         string    `json:"secret"`
+	Secret         string    `json:"secret,omitempty"`
 	Token          string    `json:"token"`
 	Disabled       bool      `json:"disabled"`
 	Validation     string    `json:"validation,omitempty"`
@@ -98,7 +99,7 @@ func (c Config) Includes(path string) bool {
 	return fs.ValidPath(path) && strings.HasPrefix(path, c.Directory+"/") && strings.HasSuffix(path, ".md") && !strings.ContainsAny(path, "\\\x00")
 }
 func New(c Config) (Provider, error) {
-	if !validID.MatchString(c.ID) || c.Project <= 0 || len(c.Secret) < 16 || c.Token == "" || c.Branch == "" || !fs.ValidPath(c.Directory) || c.Directory == "." {
+	if (c.Mode != "" && c.Mode != "import") || !validID.MatchString(c.ID) || c.Project <= 0 || len(c.Secret) < 16 || c.Token == "" || c.Branch == "" || !fs.ValidPath(c.Directory) || c.Directory == "." {
 		return nil, errors.New("invalid Git publishing connection")
 	}
 	if c.BaseURL != "" && (c.Provider != "gitlab" || !validHTTPSURL(string(c.BaseURL))) {
