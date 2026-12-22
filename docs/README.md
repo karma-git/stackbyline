@@ -113,6 +113,7 @@ The detailed operator notes are in Russian.
 - [0006 — Code-aware article search and notes in VS Code and Zed (proposed)](adr/0006-ide-integrations.md)
 - [0007 — Validating Git articles in editors, the CLI, CI and Stackbyline (opt-in v1)](adr/0007-git-article-validation.md)
 - [0008 — Mirroring Stackbyline publications to GitLab (opt-in pilot)](adr/0008-git-mirroring.md)
+- [0010 — Bidirectional article translations and manual drafts (proposed)](adr/0010-article-translations.md)
 
 ### Background jobs
 
