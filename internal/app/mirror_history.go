@@ -123,12 +123,13 @@ func (s *server) reconcileMirrors(w http.ResponseWriter, r *http.Request, u db.U
 		const page = 50
 		query := `SELECT a.id,a.slug,
  CASE WHEN a.status='published' THEN a.version ELSE b.published_version END,
- CASE WHEN a.status='published' THEN a.author_id ELSE $3 END,
+ CASE WHEN a.status='published' THEN r.editor_id ELSE $3 END,
  coalesce(b.path,$4||'/'||p.login||'/'||a.slug||'.md',''),
  CASE WHEN a.status='archived' THEN 'Archive' WHEN a.status='draft' THEN 'Unpublish'
       WHEN b.target IS NULL THEN 'Publish' ELSE 'Update' END,coalesce(b.event,0)
- FROM articles a LEFT JOIN git_mirror_bindings b ON b.article_id=a.id AND b.target=$1
- LEFT JOIN git_mirror_authors p ON p.user_id=a.author_id AND p.issuer=$5
+ FROM articles a JOIN article_revisions r ON r.article_id=a.id AND r.version=a.version
+ LEFT JOIN git_mirror_bindings b ON b.article_id=a.id AND b.target=$1
+ LEFT JOIN git_mirror_authors p ON p.user_id=r.editor_id AND p.issuer=$5
  WHERE a.git_source IS NULL AND a.id>$2
  AND (a.status='published' OR (b.path IS NOT NULL AND (b.owned OR b.expected_sha<>'')))
  AND NOT EXISTS(SELECT FROM editorial_jobs j WHERE j.mirror_target=$1 AND j.article_id=a.id
