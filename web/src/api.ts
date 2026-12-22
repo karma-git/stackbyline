@@ -20,6 +20,7 @@ export type Session = {
     mcp: boolean;
     reader: boolean;
     git: boolean;
+    git_mirror?: boolean;
   };
   brand: { name: string; logo?: string };
   user: User;

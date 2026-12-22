@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { api, refresh, time, useData, useSession } from "./api";
 import { Button, Empty, Pending } from "./ui";
+import { GitMirrors } from "./git-mirrors";
 
 type FileResult = {
   connection: string;
@@ -162,7 +163,37 @@ function Merge({ files }: { files: FileResult[] }) {
   );
 }
 
-export function GitImports() {
+export function GitActivity() {
+  const { features, git_imports } = useSession();
+  const [params, setParams] = useSearchParams();
+  const mirrors =
+    features.git_mirror && (!git_imports || params.get("view") === "mirrors");
+  return (
+    <>
+      {features.git_mirror && git_imports && (
+        <nav className="mb-5 flex gap-2" aria-label="Git activity">
+          <Button
+            variant={mirrors ? "ghost" : "active"}
+            aria-pressed={!mirrors}
+            onClick={() => setParams({})}
+          >
+            Imports
+          </Button>
+          <Button
+            variant={mirrors ? "active" : "ghost"}
+            aria-pressed={!!mirrors}
+            onClick={() => setParams({ view: "mirrors" })}
+          >
+            Mirrors
+          </Button>
+        </nav>
+      )}
+      {mirrors ? <GitMirrors /> : <GitImports />}
+    </>
+  );
+}
+
+function GitImports() {
   const [params, setParams] = useSearchParams();
   const before = params.get("before");
   const { data, error } = useData<{ items: FileResult[]; before: number }>(

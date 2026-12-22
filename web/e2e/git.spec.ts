@@ -212,3 +212,211 @@ test("Git originals support export and translation review without a local editor
     ).toBeVisible();
   }
 });
+
+test("authors select a verified Git address separately from their mirror history", async ({
+  page,
+}) => {
+  let address = "";
+  let profileReads = 0;
+  let adminCalls = 0;
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...me,
+        features: { ...me.features, git_mirror: true },
+        git_imports: false,
+      },
+    });
+  });
+  await page.route("**/api/admin/mirrors/**", (route) => {
+    adminCalls++;
+    return route.abort();
+  });
+  await page.route("**/api/git/profiles", async (route) => {
+    if (route.request().method() === "PUT") {
+      expect(route.request().postDataJSON()).toEqual({
+        issuer: "https://login.example.org",
+        login: "maya",
+        email: "private-alias@example.org",
+      });
+      address = "private-alias@example.org";
+      return route.fulfill({ json: { ok: true } });
+    }
+    profileReads++;
+    return route.fulfill({
+      json: [
+        {
+          issuer: "https://login.example.org",
+          login: "",
+          preferred_login: "maya",
+          connect: "/auth/login?intent=git",
+          verified_emails: ["private-alias@example.org"],
+          email: address,
+        },
+      ],
+    });
+  });
+  await page.route("**/api/git/mirrors", (route) =>
+    route.fulfill({
+      json: {
+        connections: ["portal"],
+        before: 0,
+        items: [
+          {
+            id: 12,
+            slug: "first-publication-a12bc34de567",
+            connection: "portal",
+            version: 2,
+            operation: "Update",
+            state: address ? "ready" : "needs_identity",
+            attempts: address ? 1 : 0,
+            path: address
+              ? "portal/maya/first-publication-a12bc34de567.md"
+              : null,
+            queued_at: "2026-09-10T10:00:00Z",
+            sha: address ? "a".repeat(40) : null,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: /Maya Chen/ }).click();
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Git mirrors" }).click();
+  await expect(page.getByText("Git profile required")).toBeVisible();
+  expect(profileReads).toBe(0);
+  await expect(page.getByText("Sync existing articles")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry mirror" })).toHaveCount(
+    0,
+  );
+  await page.getByText("Your Git profile").click();
+  await expect(page.getByLabel("Git login")).toHaveValue("maya");
+  await expect(
+    page.getByRole("link", { name: "Verify with SSO" }),
+  ).toHaveAttribute("href", "/auth/login?intent=git");
+  const save = page.getByRole("button", { name: "Use for Git commits" });
+  await expect(save).toBeDisabled();
+  await page
+    .getByLabel("Verified commit email")
+    .selectOption("private-alias@example.org");
+  await save.click();
+  await expect(page.getByText("Synced", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Mirror history" }),
+  ).not.toContainText("@");
+  expect(adminCalls).toBe(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  expect(
+    (await new AxeBuilder({ page }).include("main").analyze()).violations.map(
+      (v) => v.id,
+    ),
+  ).toEqual([]);
+});
+
+test("admins switch from imports to mirrors, retry failed jobs and preview sync", async ({
+  page,
+}) => {
+  let retried = false;
+  let queued = false;
+  await page.route("**/api/me", async (route) => {
+    const response = await route.fetch();
+    const me = await response.json();
+    if (me.user.id) me.user.role = "admin";
+    await route.fulfill({
+      response,
+      json: {
+        ...me,
+        features: { ...me.features, git: true, git_mirror: true },
+        git_imports: true,
+      },
+    });
+  });
+  await page.route("**/api/git/imports", (route) =>
+    route.fulfill({ json: { items: [], before: 0 } }),
+  );
+  await page.route("**/api/git/mirrors", (route) =>
+    route.fulfill({
+      json: {
+        connections: ["portal"],
+        before: 0,
+        items: [
+          {
+            id: 7,
+            connection: "portal",
+            version: 2,
+            operation: "Update",
+            state: retried ? "ready" : "failed",
+            attempts: 1,
+            path: "portal/maya/" + "long-path-".repeat(10) + "a12bc34de567.md",
+            queued_at: "2026-09-10T10:00:00Z",
+            sha: retried ? "b".repeat(40) : null,
+            error: retried
+              ? ""
+              : "GitLab denied access. Check the project token and branch permissions.",
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/admin/mirrors/7/retry", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-community"]).toBe("1");
+    retried = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/admin/mirrors/portal/reconcile", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ preview: "reviewed" });
+      queued = true;
+    }
+    return route.fulfill({
+      json: {
+        preview: "reviewed",
+        after: 0,
+        items: [
+          {
+            id: 1,
+            version: 1,
+            path: "portal/maya/ready.md",
+            operation: "Publish",
+          },
+        ],
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /Maya Chen/ }).click();
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Git activity" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Git imports" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Mirrors", exact: true }).click();
+  await expect(page.getByText(/GitLab denied access/)).toBeVisible();
+  await page.getByRole("button", { name: "Retry mirror" }).click();
+  await expect(page.getByText("bbbbbbbbbbbb", { exact: false })).toBeVisible();
+  await page.getByText("Sync existing articles").click();
+  await page.getByRole("button", { name: "Preview sync" }).click();
+  await expect(page.getByText("portal/maya/ready.md")).toBeVisible();
+  expect(queued).toBe(false);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  expect(
+    (await new AxeBuilder({ page }).include("main").analyze()).violations.map(
+      (v) => v.id,
+    ),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "Queue 1 job" }).click();
+  await expect.poll(() => queued).toBe(true);
+});
