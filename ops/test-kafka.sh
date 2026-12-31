@@ -38,7 +38,9 @@ offsets.topic.num.partitions=1
 group.initial.rebalance.delay.ms=0
 log.dirs=/tmp/kraft-logs
 EOF
+# The host UID may not own /opt/kafka, where Kafka writes JVM logs by default.
 broker="$(docker run --rm -d --user "$(id -u):$(id -g)" -v "$tmp:/fixture:ro" \
+  -e LOG_DIR=/tmp/kafka-logs \
   -p "127.0.0.1:$port:9093" --entrypoint /bin/bash apache/kafka:4.1.1 -ec '
   cd /opt/kafka
   creds="[name=worker,password=$(cat /fixture/password)]"
