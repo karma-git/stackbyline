@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/karma-git/stackbyline/internal/document"
 	"go.yaml.in/yaml/v3"
 )
@@ -298,4 +302,34 @@ func TestMixedJobsAfterRestart(t *testing.T) {
 	}
 	owner.h = restored
 	mustContain(t, owner.call(t, "GET", path, nil, 200), "SyntheticEnglish", true)
+}
+
+func TestDatabaseOutageProbes(t *testing.T) {
+	// Disconnect only this handler's pool. Other tests can keep using PostgreSQL.
+	cfg := testPool(t).Config()
+	var offline atomic.Bool
+	dial := cfg.ConnConfig.DialFunc
+	cfg.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if offline.Load() {
+			return nil, errors.New("database offline")
+		}
+		return dial(ctx, network, addr)
+	}
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	h, err := New(t.Context(), Config{Demo: true, Origin: "http://localhost:3000", Media: t.TempDir()}, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := client{h: h}
+	guest.call(t, "GET", "/readyz", nil, 200)
+	offline.Store(true)
+	pool.Reset()
+	guest.call(t, "GET", "/healthz", nil, 200)
+	guest.call(t, "GET", "/readyz", nil, 503)
+	offline.Store(false)
+	guest.call(t, "GET", "/readyz", nil, 200)
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/karma-git/appkit-go/appkit/httpserver"
 	"github.com/karma-git/stackbyline/internal/app"
 	"github.com/karma-git/stackbyline/internal/store"
 )
@@ -33,7 +34,7 @@ func main() {
 		return
 	}
 	cfg := opt.Config
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := shutdownContext()
 	defer cancel()
 	pool, err := pgxpool.NewWithConfig(ctx, db)
 	if err != nil {
@@ -53,28 +54,47 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if cfg.Process == "worker" {
-		app.RunJobs(ctx, cfg, pool)
-		return
+	if err := serve(ctx, cfg, h, func(ctx context.Context) { app.RunJobs(ctx, cfg, pool) }); err != nil {
+		log.Fatal(err)
 	}
+}
+
+func shutdownContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+func serve(ctx context.Context, cfg app.Config, h http.Handler, runJobs func(context.Context)) error {
+	if cfg.Process == "worker" {
+		runJobs(ctx)
+		return nil
+	}
+	srv, err := httpserver.NewServer(httpserver.ServerConfig{
+		Addr: cfg.Addr, Handler: h,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+	})
+	if err != nil {
+		return err
+	}
+	if err := srv.Start(ctx); err != nil {
+		return err
+	}
+	log.Printf("serving on %s (demo=%t)", srv.Addr(), cfg.Demo)
 	if cfg.JobsEnabled() && cfg.Process != "web" {
+		jobs, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
-		go func() { defer close(done); app.RunJobs(ctx, cfg, pool) }()
+		go func() { defer close(done); runJobs(jobs) }()
 		defer func() { cancel(); <-done }()
 	}
-	srv := &http.Server{Addr: cfg.Addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
-	done := make(chan error, 1)
-	go func() { log.Printf("serving on %s (demo=%t)", cfg.Addr, cfg.Demo); done <- srv.ListenAndServe() }()
 	select {
 	case <-ctx.Done():
 		stop, release := context.WithTimeout(context.Background(), 10*time.Second)
 		defer release()
-		if err := srv.Shutdown(stop); err != nil {
+		if err := srv.Stop(stop); err != nil {
 			log.Print(err)
 		}
-	case err := <-done:
-		if !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal(err)
-		}
+		return nil
+	case <-srv.Done():
+		return srv.Err()
 	}
 }

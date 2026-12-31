@@ -354,3 +354,38 @@ func TestManualTranslationSettings(t *testing.T) {
 	check(true)
 	check(false, "--enable-manual-translation=false")
 }
+
+func TestStartupEmptyValuesAndStrictBooleans(t *testing.T) {
+	file := settingsFile(t, `base_url: https://example.test
+listen: "127.0.0.1:8080"
+media_dir: uploads
+enable_mcp: true
+database_url: postgres://db/file
+nats_url: nats://broker:4222
+`)
+	env := environment{
+		"STACKBYLINE_CONFIG": file, "LISTEN": "", "MEDIA_DIR": "env",
+		"DATABASE_URL": "", "NATS_URL": "", "ENABLE_MCP": "invalid",
+	}
+	opt, err := ParseStartup([]string{"--media-dir=", "--enable-mcp", "--enable-mcp=false"}, env.lookup, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := opt.Config
+	if cfg.Addr != ":3000" || cfg.Media != "data" || opt.DatabaseURL != "" || cfg.MCP || cfg.QueueDriver != "postgres" {
+		t.Fatal("an explicit empty value or false lost precedence")
+	}
+	for _, v := range []string{"", "t", "1", "TRUE", " false "} {
+		env["ENABLE_MCP"] = v
+		for _, args := range [][]string{nil, {"--enable-mcp=" + v}} {
+			if _, err := ParseStartup(args, env.lookup, io.Discard); err == nil || err.Error() != "ENABLE_MCP must be true or false" {
+				t.Errorf("boolean %q with args %v: %v", v, args, err)
+			}
+		}
+	}
+	env["ENABLE_MCP"] = "true"
+	badFile := settingsFile(t, "enable_mcp: 1")
+	if _, err := ParseStartup([]string{"--config", badFile, "--enable-mcp=false"}, env.lookup, io.Discard); err == nil || err.Error() != "config line 1: ENABLE_MCP must be true or false" {
+		t.Fatalf("malformed file hidden by override: %v", err)
+	}
+}
