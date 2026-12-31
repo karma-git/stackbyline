@@ -130,10 +130,14 @@ func TestSIGTERM(t *testing.T) {
 				if errors.Is(err, syscall.ECONNREFUSED) {
 					break
 				}
-				if err != nil {
+				// Closing the listener can reset a handshake already in flight.
+				// Keep probing until a new connection is actually refused.
+				if err != nil && !errors.Is(err, syscall.ECONNRESET) {
 					t.Fatal(err)
 				}
-				conn.Close()
+				if conn != nil {
+					conn.Close()
+				}
 				time.Sleep(10 * time.Millisecond)
 			}
 			if _, err := release.Write([]byte{1}); err != nil {
