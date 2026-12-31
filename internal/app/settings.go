@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/karma-git/appkit-go/appkit/config/layers"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -107,6 +108,13 @@ func ConfigFromEnv() (Config, error) {
 	return opts.Config, err
 }
 
+// Keep bare boolean flags while resolving raw strings. AppKit's Bool accepts
+// additional spellings such as 1 and t that Stackbyline has always rejected.
+type rawBoolFlag struct{ flag.Value }
+
+func (rawBoolFlag) IsBoolFlag() bool { return true }
+func (rawBoolFlag) String() string   { return "" }
+
 // ParseStartup resolves explicit flags over environment over the selected file.
 // No global flag state, environment mutation, implicit file lookup or network I/O.
 func ParseStartup(args []string, lookup func(string) (string, bool), output io.Writer) (Startup, error) {
@@ -123,15 +131,21 @@ func ParseStartup(args []string, lookup func(string) (string, bool), output io.W
 	})
 	fs.BoolVar(&opt.CheckConfig, "check-config", false, "validate startup settings and exit before connecting")
 	fs.BoolVar(&opt.BackfillGitHTML, "backfill-git-html", false, "restore missing published Git HTML from pinned commits and exit")
-	overrides := make(map[string]string)
-	for key, desc := range settings {
+	fields := make([]layers.Field, 0, len(settings))
+	for key := range settings {
 		name := strings.ReplaceAll(strings.ToLower(key), "_", "-")
-		usage := desc + " (" + key + ")"
-		set := func(v string) error { overrides[key] = v; return nil }
-		if booleanSetting(key) {
-			fs.BoolFunc(name, usage, set)
-		} else {
-			fs.Func(name, usage, set)
+		fields = append(fields, layers.Field{Key: key, Env: key, Flag: name})
+	}
+	resolver := layers.Resolver{Fields: fields, LookupEnv: lookup}
+	resolve, err := resolver.Bind(fs)
+	if err != nil {
+		return opt, err
+	}
+	for _, field := range fields {
+		f := fs.Lookup(field.Flag)
+		f.Usage = settings[field.Key] + " (" + field.Key + ")"
+		if booleanSetting(field.Key) {
+			f.Value = rawBoolFlag{f.Value}
 		}
 	}
 	if err := fs.Parse(args); err != nil {
@@ -148,39 +162,46 @@ func ParseStartup(args []string, lookup func(string) (string, bool), output io.W
 	if fs.NArg() != 0 {
 		return opt, errors.New("unexpected positional argument, use --help for server options")
 	}
-	values := make(map[string]string)
+	// The selected file supplies the lowest explicit layer. Keep our file
+	// diagnostics and validate the whole document, including overridden keys.
 	if file != "" {
-		if err := readSettings(file, values); err != nil {
+		data := make(map[string]string)
+		if err := readSettings(file, data); err != nil {
 			return opt, err
 		}
-	}
-	for key := range settings {
-		if v, ok := overrides[key]; ok {
-			values[key] = v
-		} else if v, ok := lookup(key); ok {
-			values[key] = v
+		for i, field := range fields {
+			if v, ok := data[field.Key]; ok {
+				fields[i].Default = &v
+			}
 		}
-		if v, ok := values[key]; ok && booleanSetting(key) && v != "true" && v != "false" {
+	}
+	values, err := resolve()
+	if err != nil {
+		return opt, err
+	}
+	for key, v := range values {
+		if v.Present && booleanSetting(key) && v.Raw != "true" && v.Raw != "false" {
 			return opt, fmt.Errorf("%s must be true or false", key)
 		}
 	}
-	if _, explicit := values["QUEUE_DRIVER"]; !explicit {
-		if values["KAFKA_BROKERS"] != "" {
+	if !values["QUEUE_DRIVER"].Present {
+		if values["KAFKA_BROKERS"].Raw != "" {
 			return opt, errors.New("KAFKA_BROKERS requires explicit QUEUE_DRIVER=kafka")
 		}
-		values["QUEUE_DRIVER"] = "postgres"
-		if values["NATS_URL"] != "" {
-			values["QUEUE_DRIVER"] = "nats"
+		driver := "postgres"
+		if values["NATS_URL"].Raw != "" {
+			driver = "nats"
 		}
+		values["QUEUE_DRIVER"] = layers.Value{Raw: driver, Source: layers.Default, Present: true}
 	}
-	cfg, err := resolveConfig(func(key string) string { return values[key] })
+	cfg, err := resolveConfig(func(key string) string { return values[key].Raw })
 	if err != nil {
 		return opt, err
 	}
 	if opt.BackfillGitHTML && !cfg.importsEnabled() {
 		return opt, errors.New("--backfill-git-html requires ENABLE_GIT and GIT_CONNECTIONS")
 	}
-	opt.Config, opt.DatabaseURL = cfg, values["DATABASE_URL"]
+	opt.Config, opt.DatabaseURL = cfg, values["DATABASE_URL"].Raw
 	return opt, nil
 }
 

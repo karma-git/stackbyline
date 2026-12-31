@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
@@ -78,6 +79,13 @@ func TestAttachments(t *testing.T) {
 	w := anon.send("GET", a.URL, nil)
 	if w.Code != 200 || !bytes.Equal(pdf, w.Body.Bytes()) || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") || w.Header().Get("Cloudflare-CDN-Cache-Control") == "" {
 		t.Fatal(w.Code, w.Header())
+	}
+	req := httptest.NewRequest("GET", a.URL, nil)
+	req.Header.Set("Range", "bytes=1-3")
+	partial := httptest.NewRecorder()
+	h.ServeHTTP(partial, req)
+	if partial.Code != 206 || partial.Body.String() != "PDF" || partial.Header().Get("Content-Range") != fmt.Sprintf("bytes 1-3/%d", len(pdf)) {
+		t.Fatalf("unexpected attachment range: %d %q", partial.Code, partial.Body)
 	}
 	doc.Status = "draft"
 	doc.Version = article.Version

@@ -87,6 +87,12 @@ Run `make build` with Go, Node.js 24 and npm. Set `TEST_DATABASE_URL` to a dispo
 
 The test workflow runs manually on main. The owner can dispatch it from [Actions](https://github.com/karma-git/stackbyline/actions). Fork pull requests do not start the test suite.
 
+### AppKit and private R2 objects
+
+The server uses AppKit Go v0.1.0 for its HTTP listener and configuration layers. Stackbyline still validates the selected YAML file and applies its own defaults. It keeps its R2 adapter because AppKit's S3 constructor loads the host AWS configuration even with explicit R2 credentials. For example, `AWS_MAX_ATTEMPTS=1` changes the retry policy and an invalid value prevents client construction during `--check-config`. Existing R2 installations depend only on the Stackbyline settings.
+
+Run `go test -race -run TestR2 ./internal/app` to compare both clients against a loopback S3 fixture. The tests cover private, signed requests, optional checksum headers, redirects, timeouts, bounded reads and local byte ranges. They require no Cloudflare credentials. They do not verify live R2 signatures, permissions or service behavior.
+
 ## Reference
 
 The detailed operator notes are in Russian.
