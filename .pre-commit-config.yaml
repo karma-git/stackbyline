@@ -1,0 +1,16 @@
+minimum_pre_commit_version: '4.7.0'
+repos:
+  - repo: local
+    hooks:
+      - id: lint
+        name: Lint Stackbyline
+        language: system
+        entry: task lint
+        pass_filenames: false
+        always_run: true
+      - id: test
+        name: Test Markdown and CLI
+        language: system
+        entry: task test:fast
+        pass_filenames: false
+        always_run: true

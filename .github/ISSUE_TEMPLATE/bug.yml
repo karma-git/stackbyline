@@ -4,7 +4,7 @@ title: "[Bug] "
 body:
   - type: markdown
     attributes:
-      value: "Please omit tokens, passwords, private posts and identifiable logs. Use private security reporting for vulnerabilities."
+      value: "Please omit tokens, passwords, private posts and identifiable logs. Report vulnerabilities [privately](https://github.com/karma-git/stackbyline/security/advisories/new)."
   - type: dropdown
     id: installation
     attributes:
@@ -22,13 +22,14 @@ body:
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Include a small Markdown example if relevant.
+      description: Start from a fresh instance. Include exact commands, relevant feature flags and a small synthetic Markdown example.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
       label: What happened and what did you expect?
+      description: Include frequency and redacted errors or sample screenshots.
     validations:
       required: true
   - type: input
@@ -36,3 +37,5 @@ body:
     attributes:
       label: Version, browser and operating system
       placeholder: Commit or image tag, browser version, OS
+    validations:
+      required: true

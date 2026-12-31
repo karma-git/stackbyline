@@ -2,6 +2,20 @@
 
 [Try the demo](https://stackbyline.andrewhorbach.com/) · [Project home](../README.md) · [Русская версия](../README.ru.md)
 
+## Start here
+
+- [Run locally and publish your first post](../README.md#run-locally)
+- [Write in the browser, CLI or REST API](publishing.md)
+- [Self-host with Compose](README.md#self-host-with-compose)
+- [Configure an instance](README.md#configure-an-instance)
+- [Choose web and worker modes](README.md#web-and-worker-modes)
+- [Plan upgrades and rollback](README.md#upgrades-and-rollback)
+- [Connect GitHub or GitLab](README.md#publish-from-github-or-gitlab)
+- [Browse integrations and reference guides](README.md#reference)
+- [Contribute and run tests](../CONTRIBUTING.md)
+- [Check CI coverage and prepare a local release](maintenance.md)
+- [Report a vulnerability privately](../SECURITY.md)
+
 ## Choose a deployment
 
 | Goal | Configuration |
@@ -21,17 +35,33 @@
 
 ### Configure an instance
 
-The server reads each setting at startup. Explicit CLI flags override environment variables, which override the selected static YAML file. For example, `--enable-comments=false` overrides `ENABLE_COMMENTS=true` or `enable_comments: true`. Select a file with `--config PATH` or `STACKBYLINE_CONFIG`. Run `bin/server --help` for the full list and `bin/server --config stackbyline.yaml --check-config` to validate settings without connecting.
+The server reads each setting at startup. Explicit CLI flags override environment variables, which override the selected static YAML file. Unset keys fall back to application defaults. An explicitly empty environment value still overrides YAML and may fail validation. Remove unused keys from the environment, including Compose’s `.env`, to let the file supply them. For example, `--enable-comments=false` overrides `ENABLE_COMMENTS=true` or `enable_comments: true`. Select a file with `--config PATH` or `STACKBYLINE_CONFIG`. Run `bin/server --help` for the full list and `bin/server --config stackbyline.yaml --check-config` to validate settings without connecting.
+
+The server loads no YAML implicitly. `--config` overrides `STACKBYLINE_CONFIG`. Use a single mapping with lowercase keys and literal `true` or `false`. Unknown and duplicate keys fail even when overridden. Keep secrets out of flags. In Compose, mount the file read-only and use its container path.
 
 Start with the [private OIDC and MCP example](../stackbyline.example.yaml). Supply `DATABASE_URL` and `OIDC_CLIENT_SECRET` separately. This profile needs no NATS or external browser assets. The [operator guide](operations.md#конфигурация-инстанса) lists outgoing requests, Compose and Helm settings.
 
 Set `ENABLE_MANUAL_TRANSLATION=true` for [reviewed Russian and English translations](authoring.md#загрузка-перевода) without a model. `ENABLE_TRANSLATION=true` includes manual uploads and starts generation for **both** Russian and English originals. Before migration 018, stop old servers and workers, back up PostgreSQL and review the [provider and upgrade instructions](jobs.md#смена-драйвера-и-мониторинг).
 
-Automatic translation and narration share one [job queue](jobs.md). Set `QUEUE_DRIVER=postgres` to use the application database directly, `nats` for JetStream or `kafka` for a dedicated Kafka topic and consumer group over TLS. Without an explicit driver, a configured `NATS_URL` keeps JetStream enabled for jobs. Compose supplies this URL even without the `jobs` profile.
+### Web and worker modes
+
+The same binary runs in three modes, selected with `RELAY_PROCESS` or `--relay-process`. The default `all` serves HTTP and runs enabled jobs together. Use `web` to serve requests and enqueue work, paired with `worker` to process it without an HTTP listener. Match the version, database, media, feature flags, queue and provider settings across processes. A dedicated worker requires at least one mirror, automatic translation or speech provider. Without these features the web app needs no broker.
+
+GitLab mirrors, automatic translation and narration share one [job queue](jobs.md). Set `QUEUE_DRIVER=postgres` to use the application database directly, `nats` for JetStream or `kafka` for a dedicated Kafka topic and consumer group over TLS. Without an explicit driver, a configured `NATS_URL` keeps JetStream enabled for jobs. Compose supplies this URL even without the `jobs` profile.
+
+### Storage and branding
+
+Keep media on the local volume by default. Private Cloudflare R2 storage is optional and requires the four `R2_*` settings listed in [Compose](../compose.yaml). Back up the bucket separately. Review [attachment access and CDN settings](operations.md#вложения-и-cdn) before enabling an external asset origin.
 
 To customize both light and dark modes, copy [theme.example.yaml](../theme.example.yaml) and point `--brand-theme`, `BRAND_THEME` or `brand_theme` at the file. The server checks the text, link and button contrast pairs at startup and with `--check-config`. The [branding guide](operations.md#оформление-инстанса) covers local WOFF2 fonts, SVG logos and favicons, and Helm's `themeConfigMap`.
 
-**Upgrading an existing instance** — Explicitly enable the features you use before restarting the server and workers. Social filters and voting (`ENABLE_SOCIAL`), discussions (`ENABLE_COMMENTS`), endorsements (`ENABLE_ENDORSEMENTS`), Gravatar (`ENABLE_GRAVATAR`), mobile access (`ENABLE_READER`) and Git publishing (`ENABLE_GIT`) now default to off. Switching them off preserves stored data.
+### Upgrades and rollback
+
+1. Record the running commit or image digest, settings, secrets and enabled integrations. Rehearse on an isolated copy. Block new writes and pause job processing. While the app is running, run [`ops/backup.sh backups/pre-upgrade`](../ops/backup.sh) once for the current Compose project. Verify `(cd backups/pre-upgrade && sha256sum -c SHA256SUMS)`. This saves PostgreSQL and local media. Preserve any external objects separately.
+2. Stop all old web and worker processes before migrating. Start one updated web process first. Startup applies migrations, including language detection in 018. Wait for `/readyz` (HTTP 200), check sign-in, read an article and its media, then start matching workers and reopen traffic. Review [Git backfill](git-publishing.md#обновление-ранней-версии-пилота) for early installations.
+3. To roll back, stop writes and workers again. Preserve the failed deployment for diagnosis. Restore the **previous version and matching snapshot** into an unused Compose project on another port. Later writes will need reconciliation. From the previous checkout with its original configuration, set `COMPOSE_PROJECT_NAME` and `PORT`, run `docker compose build app`, then [`ops/restore.sh /absolute/path/to/backup`](../ops/restore.sh). Isolate queues and disable outbound jobs during rehearsal. Restore clears sessions and tokens. Verify articles, media and permissions before switching the proxy. See the [recovery procedure](operations.md#восстановление-в-новый-проект).
+
+Explicitly enable the features you use before restarting the server and workers. Social filters and voting (`ENABLE_SOCIAL`), discussions (`ENABLE_COMMENTS`), endorsements (`ENABLE_ENDORSEMENTS`), Gravatar (`ENABLE_GRAVATAR`), mobile access (`ENABLE_READER`) and Git publishing (`ENABLE_GIT`) now default to off. Switching them off preserves stored data.
 
 ### Sign-in settings
 
@@ -49,7 +79,7 @@ Use a full redirect URL consisting of your `BASE_URL` and the callback path. Eac
 
 Google, GitHub and Telegram direct login require public mode without group restrictions. Use `OIDC_GROUP` or `OKTA_GROUP` to check the groups claim in the corresponding ID token. Provision the first administrator through the exact `ADMIN_SUBJECT` or `OKTA_ADMIN_SUBJECT` where applicable. Disabling a provider does not revoke existing sessions or tokens.
 
-**Upgrading from Relay** — Set the flags before restarting. Keep `ENABLE_OIDC=true` to retain a broker. Read the [Dex migration instructions](operations.md#переход-с-dex) before switching to direct sign-in. Existing `RELAY_*` environment keys stay compatible.
+**Upgrading from Relay** — Set the flags before restarting. Keep `ENABLE_OIDC=true` to retain a broker. Read the [Dex migration instructions](operations.md#переход-с-dex) before switching to direct sign-in.
 
 ## Publish from GitHub or GitLab
 
@@ -69,29 +99,19 @@ Use **Try it out** on `GET /api/me` to check your session. Only GET operations c
 
 ## Publish from the terminal
 
-Build with Go 1.26.12 or newer using `make cli`. Create a scoped token in the account menu. In Bash, read it without echoing or placing it in shell history.
-
-```bash
-export COMMUNITY_URL=http://localhost:3000
-read -rs -p "Stackbyline token " COMMUNITY_TOKEN
-export COMMUNITY_TOKEN
-bin/community add internal/app/examples/5.md
-unset COMMUNITY_TOKEN
-```
-
-Use a Draft token for this example. The command creates a new draft each time. Use the [versioned update command](authoring.md#обновление-статьи) for subsequent edits.
+Follow [the publishing walkthrough](publishing.md#publish-from-the-terminal) for a scoped token, JSON receipt, reader verification and versioned updates.
 
 ## Development
 
-Run `make build` with Go, Node.js 24 and npm. Set `TEST_DATABASE_URL` to a disposable PostgreSQL 18 database and run `make test`. For the browser sandbox run `npm --prefix web run showcase`, install Playwright Chromium, then run `(cd web && node fixtures/showcase.mjs)`. The static output is in `web/showcase-dist`.
+[Contributing](../CONTRIBUTING.md) covers the repository layout, dependencies, fast checks and the full local integration suite. See [maintainer notes](maintenance.md) for Test restrictions, Wiki preparation and local release verification.
 
-The test workflow runs manually on main. The owner can dispatch it from [Actions](https://github.com/karma-git/stackbyline/actions). Fork pull requests do not start the test suite.
+### AppKit and application adapters
 
-### AppKit and private R2 objects
-
-The server uses AppKit Go v0.1.0 for its HTTP listener and configuration layers. Stackbyline still validates the selected YAML file and applies its own defaults. It keeps its R2 adapter because AppKit's S3 constructor loads the host AWS configuration even with explicit R2 credentials. For example, `AWS_MAX_ATTEMPTS=1` changes the retry policy and an invalid value prevents client construction during `--check-config`. Existing R2 installations depend only on the Stackbyline settings.
+AppKit Go v0.1.0 manages the HTTP listener, timeouts and shutdown in [cmd/server](../cmd/server/main.go). Its configuration layers resolve explicit flags and environment keys over file values in [settings.go](../internal/app/settings.go). Stackbyline still validates the selected YAML file and applies its own defaults. It keeps its R2 adapter because AppKit's S3 constructor loads the host AWS configuration even with explicit R2 credentials. For example, `AWS_MAX_ATTEMPTS=1` changes the retry policy and an invalid value prevents client construction during `--check-config`. Existing R2 installations depend only on the Stackbyline settings.
 
 Run `go test -race -run TestR2 ./internal/app` to compare both clients against a loopback S3 fixture. The tests cover private, signed requests, optional checksum headers, redirects, timeouts, bounded reads and local byte ranges. They require no Cloudflare credentials. They do not verify live R2 signatures, permissions or service behavior.
+
+[MCP](../internal/app/mcp.go) uses the Go SDK with Stackbyline’s per-user tools, scoped tokens and draft-only writes. [Queue adapters](../internal/delivery) preserve the existing JetStream and Kafka wire formats and acknowledgements. PostgreSQL owns job state, leases, retries and the transactional outbox across drivers. See [ADR-0009](adr/0009-job-queues.md) for delivery guarantees.
 
 ## Reference
 
