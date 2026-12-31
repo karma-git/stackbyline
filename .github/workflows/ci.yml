@@ -6,7 +6,8 @@ jobs:
   integration:
     if: >-
       github.repository == 'karma-git/stackbyline' &&
-      github.ref == 'refs/heads/main' &&
+      github.repository_id == '1499468003' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/appkit-go-30') &&
       github.actor == 'karma-git' &&
       github.triggering_actor == 'karma-git'
     runs-on: ubuntu-latest
@@ -25,8 +26,12 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:integration@127.0.0.1:5432/postgres?sslmode=disable
       STACKBYLINE_TEST_CLI: ${{ github.workspace }}/bin/community
     steps:
+      # GitHub expression comparisons ignore case.
+      - name: Verify exact branch ref
+        run: test "$GITHUB_REF" = refs/heads/main || test "$GITHUB_REF" = refs/heads/feat/appkit-go-30
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
