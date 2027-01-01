@@ -1,0 +1,54 @@
+version: '3'
+
+tasks:
+  lint:
+    desc: Check Go formatting, static analysis and shell syntax
+    cmds:
+      - |
+        files=$(gofmt -l cmd internal web/embed.go)
+        if [ -n "$files" ]; then echo "$files"; exit 1; fi
+      - go vet ./...
+      - for file in ops/*.sh; do bash -n "$file" || exit 1; done
+
+  test:fast:
+    desc: Check the Markdown and CLI packages without services
+    cmds:
+      - go test ./internal/document ./internal/articlecheck ./cmd/community
+
+  test:
+    desc: Build web assets and run Make's race, article and editor checks
+    cmds:
+      - npm --prefix web ci
+      - npm --prefix web run build
+      - make test
+
+  build:
+    desc: Build web assets, bin/server and bin/community
+    cmds:
+      - make build
+
+  reader:
+    desc: Type-check, test and export the mobile Reader for the browser
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+    cmds:
+      - npm --prefix mobile ci
+      - npm --prefix mobile run check
+      - npm --prefix mobile test
+      - npm --prefix mobile run export:web
+
+  integration:
+    desc: Run the Test workflow locally with disposable services and Chromium
+    cmds:
+      - task: lint
+      - task: build
+      - npm --prefix web run showcase
+      - task: reader
+      - cd web && npx --no-install playwright install chromium
+      - env -i HOME="$HOME" PATH="$PATH" bash ops/test-integration.sh
+
+  docs:
+    desc: Check handbook links and prepare Wiki navigation in bin/wiki
+    cmds:
+      - node web/fixtures/handbook.mjs

@@ -2,6 +2,9 @@ name: Feature suggestion
 description: Suggest an improvement for authors, readers or operators.
 title: "[Idea] "
 body:
+  - type: markdown
+    attributes:
+      value: "Use synthetic examples. Report vulnerabilities [privately](https://github.com/karma-git/stackbyline/security/advisories/new)."
   - type: textarea
     id: problem
     attributes:
@@ -13,6 +16,6 @@ body:
     id: outcome
     attributes:
       label: What would make that easier?
-      description: A small example or sketch is welcome.
+      description: Give an example and describe how to verify the result.
     validations:
       required: true
